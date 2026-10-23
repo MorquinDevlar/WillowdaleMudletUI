@@ -30,6 +30,8 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+## 0.6.0 - 2026-10-23
+
 ### Added
 - Your hits, crits and misses show briefly on the enemy bars in `Combat` and the prompt bar's enemy gauge.
 - The HP gauges in `Combat` and the prompt bar flash red when you are hit, with the damage you took.
