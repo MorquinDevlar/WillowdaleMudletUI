@@ -199,15 +199,21 @@ end
 -- boundary two stops one ten-thousandth apart. An edge is the integer product
 -- divided once, never a ratio scaled afterwards, so a boundary that falls
 -- exactly on a ten-thousandth lands on it instead of one below.
-function mdwui.hpGauge(vitals)
+--
+-- `pulse` is the flash of a hit just taken (Combat.lua's health pulse): the
+-- track turns red wherever it would be the plain track colour, and a barrier
+-- keeps its own segment, because the pulse says "you were hit" and the
+-- barrier still says how much more it can take.
+function mdwui.hpGauge(vitals, pulse)
   local g = mdwui.config.gauges
+  local track = pulse and g.hpPulse or g.hpTrack
   vitals = vitals or {}
   local cur = tonumber(vitals.health) or 0
   local max = tonumber(vitals.health_max) or 0
   local barrier = tonumber(vitals.barrier) or 0
   if barrier <= 0 or max <= 0 then
     return cur, max, string.format("HP %s/%s", mdwui.fmtNum(cur), mdwui.fmtNum(max)),
-      mdwui.trackCss(g.hpTrack)
+      mdwui.trackCss(track)
   end
   local text = string.format("HP %s/%s +%s", mdwui.fmtNum(cur), mdwui.fmtNum(max),
     mdwui.fmtNum(barrier))
@@ -216,21 +222,21 @@ function mdwui.hpGauge(vitals)
   local e1 = math.floor(hp * 10000 / scale)
   local e2 = math.floor((hp + barrier) * 10000 / scale)
   -- A barrier too thin to reach the next ten-thousandth has no segment to draw.
-  if e2 <= e1 then return hp, scale, text, mdwui.trackCss(g.hpTrack) end
+  if e2 <= e1 then return hp, scale, text, mdwui.trackCss(track) end
   -- Stops at one position collapse in Qt, so a segment one step wide, or one
   -- ending a step short of the full end, emits the shared stop once.
   local stops = {}
   local from = 0
   if e1 > 0 then
-    stops[#stops + 1] = gaugeStop(0, g.hpTrack)
-    stops[#stops + 1] = gaugeStop(e1, g.hpTrack)
+    stops[#stops + 1] = gaugeStop(0, track)
+    stops[#stops + 1] = gaugeStop(e1, track)
     from = e1 + 1
   end
   stops[#stops + 1] = gaugeStop(from, g.hpBarrier)
   if e2 > from then stops[#stops + 1] = gaugeStop(e2, g.hpBarrier) end
   if e2 < 10000 then
-    stops[#stops + 1] = gaugeStop(e2 + 1, g.hpTrack)
-    if e2 + 1 < 10000 then stops[#stops + 1] = gaugeStop(10000, g.hpTrack) end
+    stops[#stops + 1] = gaugeStop(e2 + 1, track)
+    if e2 + 1 < 10000 then stops[#stops + 1] = gaugeStop(10000, track) end
   end
   return hp, scale, text, string.format(
     "background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, %s); %s",
@@ -576,6 +582,54 @@ function mdwui.killAllTimers()
     if killTimer then pcall(killTimer, id) end
   end
   mdwui.state.timers = {}
+  mdwui.state.keyedTimers = {}
+end
+
+--- Take one id out of the registry, so a timer that is gone stops counting.
+local function forgetTimer(id)
+  local timers = mdwui.state.timers
+  for i = #timers, 1, -1 do
+    if timers[i] == id then table.remove(timers, i) end
+  end
+end
+
+--- Seeded lazily: mdwui.state survives a script re-run, so a table from an
+-- older run gains the key the first time it is needed.
+local function keyedTimers()
+  mdwui.state.keyedTimers = mdwui.state.keyedTimers or {}
+  return mdwui.state.keyedTimers
+end
+
+--- Kill the timer armed under `key`, if one is pending.
+function mdwui.cancelKeyedTimer(key)
+  local timers = keyedTimers()
+  local id = timers[key]
+  if not id then return end
+  timers[key] = nil
+  if killTimer then pcall(killTimer, id) end
+  forgetTimer(id)
+end
+
+--- Arm a one-shot timer under `key`, replacing any still pending there. For
+-- a deadline that keeps moving - the combat feedback re-arms on every hit -
+-- where addTimer alone would grow the registry by one id per re-arm. Both
+-- the replaced timer and a fired one leave the registry, so it holds at most
+-- one id per key; it stays registered meanwhile, so uninstall and an MDW
+-- teardown still kill it.
+function mdwui.setKeyedTimer(key, seconds, fn)
+  mdwui.cancelKeyedTimer(key)
+  local id
+  id = tempTimer(seconds, function()
+    -- Forgotten before fn runs, which may arm this key again.
+    local timers = keyedTimers()
+    if timers[key] == id then timers[key] = nil end
+    forgetTimer(id)
+    fn()
+  end)
+  if id then
+    keyedTimers()[key] = id
+    mdwui.addTimer(id)
+  end
 end
 
 --- Full self-removal on package uninstall: our widgets, handlers, timers,

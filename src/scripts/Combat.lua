@@ -12,6 +12,193 @@
 ]]
 
 ---------------------------------------------------------------------------
+-- COMBAT FEEDBACK
+-- Hit tags on the enemy bars, the health pulse, the fight summary and the
+-- attack alert, all fed by the combat one-shots (Char.Combat.Started,
+-- DamageDealt, DamageReceived, AttackMissed, AttackAvoided, Ended). Mudlet
+-- keeps the last one-shot payload in the gmcp table for the rest of the
+-- session, so a renderer that read one would paint the session's last hit on
+-- every repaint. Each handler turns its payload into client state with an
+-- expiry instead, and the renderers read only that state, dropping anything
+-- that has run out. The web client has handlers for these nodes and draws
+-- nothing from them yet, so the behaviour here is this package's own.
+---------------------------------------------------------------------------
+
+-- Hits that land together - a weapon's two damage types, two swings in one
+-- pass - arrive as separate payloads a few milliseconds apart. Inside this
+-- window they read as one number.
+local MERGE_SECONDS = 0.25
+local TAG_SECONDS, CRIT_TAG_SECONDS, MISS_TAG_SECONDS = 1.2, 1.8, 0.9
+local PULSE_SECONDS, CRIT_PULSE_SECONDS = 0.45, 0.75
+local ALERT_SECONDS = 2
+local FX_TIMER = "combatFx"
+
+--- Seconds, with the millisecond resolution these effects need: os.time()
+-- has whole seconds, which would round a 0.45 s pulse to nothing or to one.
+local function now()
+  return getEpoch and getEpoch() or os.time()
+end
+
+local function combatSettings()
+  return mdwui.settings("combat", mdwui.config.combatDefaults)
+end
+
+--- The effects on screen. Seeded lazily, like every key added to mdwui.state
+-- after a release: the table survives a script re-run.
+local function fxState()
+  local fx = mdwui.state.combatFx
+  if not fx then
+    fx = { tags = {} }
+    mdwui.state.combatFx = fx
+  end
+  return fx
+end
+
+local function combatPayload(name)
+  return mdwui.tbl(mdwui.tbl(mdwui.tbl(gmcp and gmcp.Char).Combat)[name])
+end
+
+--- The room the player stands in (Room.Info.Basic.id, guide 5.14).
+local function currentRoomId()
+  return mdwui.tbl(mdwui.tbl(mdwui.tbl(gmcp and gmcp.Room).Info).Basic).id
+end
+
+--- A tag that has not run out yet, else nil. The renderers ask this rather
+-- than trusting the expiry timer to have pruned: an MDW teardown kills the
+-- timer, and the next paint after it must not bring back a stale hit.
+local function liveTag(tag, t)
+  if tag and tag.expires > t then return tag end
+  return nil
+end
+
+--- A tag as it sits in a gauge label, which Qt draws as rich text.
+local function tagHtml(tag)
+  return string.format('<span style="color:%s">%s</span>', tag.color,
+    tag.crit and ("<b>" .. tag.text .. "</b>") or tag.text)
+end
+
+--- `text` with the tag after it, or `text` alone with no live tag.
+local function withTag(text, tag)
+  if not tag then return text end
+  return text .. " " .. tagHtml(tag)
+end
+
+--- Fold one hit into the tag a bar shows. A hit inside the merge window of
+-- the damage already there adds to it, a crit in either making it a crit;
+-- anything later starts a tag of its own.
+local function foldHit(old, amount, crit, damageType)
+  local t = now()
+  if old and not old.miss and t - old.at <= MERGE_SECONDS then
+    amount = amount + old.amount
+    crit = crit or old.crit
+  end
+  local colors = mdwui.config.hitColors
+  return { amount = amount, crit = crit, at = t,
+    color = colors[damageType] or colors.physical,
+    text = (crit and "CRIT -" or "-") .. mdwui.fmtNum(amount),
+    expires = t + (crit and CRIT_TAG_SECONDS or TAG_SECONDS) }
+end
+
+--- Fold one miss or dodge. A partly dodged attack sends its damage and a
+-- miss together, and the damage is the news, so a miss never covers damage
+-- that young.
+local function foldMiss(old, avoidType)
+  local t = now()
+  if old and not old.miss and t - old.at <= MERGE_SECONDS then return old end
+  return { miss = true, at = t, color = mdwui.config.hitMissColor,
+    text = avoidType == "dodge" and "dodged" or "missed", expires = t + MISS_TAG_SECONDS }
+end
+
+--- True while the Combat tab is held in front for a fight summary: from the
+-- Ended that brought it until the player leaves that room or fights again.
+-- A closed Combat widget holds nothing, so Character comes back as it always
+-- did - the same isVisible test bringToFront makes.
+local function holdingSummary()
+  local last = mdwui.state.lastFight
+  if not (last and last.held and combatSettings().summary) then return false end
+  local widget = mdw and mdw.widgets and mdw.widgets["Combat"]
+  return widget ~= nil and widget.isVisible ~= nil and widget:isVisible() and true or false
+end
+
+--- The fight in progress, opened by whichever combat event comes first. The
+-- last fight's summary goes as this one opens: it describes a fight that is
+-- over, and the hold that kept the Combat tab in front for it goes with it.
+local function openFight()
+  local fight = mdwui.state.fight
+  if fight then return fight end
+  fight = { acted = false, incoming = false }
+  mdwui.state.fight = fight
+  mdwui.state.lastFight = nil
+  return fight
+end
+
+--- Something hit or swung at the player. The first time in a fight, and only
+-- if the player has not acted in it yet, that is an ambush, and the Combat
+-- widget names the attacker.
+local function noteIncoming(fight, name)
+  if not (fight.incoming or fight.acted) then
+    fxState().alert = { name = name, expires = now() + ALERT_SECONDS }
+  end
+  fight.incoming = true
+end
+
+--- The earliest moment anything on screen runs out, or nil with nothing up.
+local function nextExpiry(fx)
+  local soonest
+  local function consider(at)
+    if at and (not soonest or at < soonest) then soonest = at end
+  end
+  for _, tag in pairs(fx.tags) do consider(tag.expires) end
+  consider(fx.self and fx.self.expires)
+  consider(fx.pulse)
+  consider(fx.alert and fx.alert.expires)
+  return soonest
+end
+
+--- Drop what has run out, so the state is never bigger than the screen.
+local function pruneFx(fx, t)
+  for id, tag in pairs(fx.tags) do
+    if tag.expires <= t then fx.tags[id] = nil end
+  end
+  if fx.self and fx.self.expires <= t then fx.self = nil end
+  if fx.pulse and fx.pulse <= t then fx.pulse = nil end
+  if fx.alert and fx.alert.expires <= t then fx.alert = nil end
+end
+
+--- One timer for the whole set, armed for the earliest expiry: when it fires
+-- it drops what ran out, repaints, and arms for the next. The few hundredths
+-- past the deadline keep a timer that fires a hair early from re-arming for
+-- nothing.
+local function armFx()
+  local soonest = nextExpiry(fxState())
+  if not soonest then
+    mdwui.cancelKeyedTimer(FX_TIMER)
+    return
+  end
+  mdwui.setKeyedTimer(FX_TIMER, math.max(0.02, soonest - now() + 0.01), function()
+    pruneFx(fxState(), now())
+    mdwui.renderCombat()
+    mdwui.updatePromptGauges()
+    armFx()
+  end)
+end
+
+--- Re-arm the expiry timer for whatever is still on screen. buildUI calls it:
+-- its killAllTimers, and an MDW teardown before it, take the pending timer,
+-- and an effect painted by the rebuild would otherwise stay up until some
+-- other push repainted the widget.
+function mdwui.rearmCombatFx()
+  armFx()
+end
+
+--- Repaint what the effects draw on, after a handler changed them.
+local function fxChanged()
+  armFx()
+  mdwui.renderCombat()
+  mdwui.updatePromptGauges()
+end
+
+---------------------------------------------------------------------------
 -- COMBAT WIDGET
 -- The web combat panel (webclient-pure.html #combat-panel): enemy name
 -- list, PLAYER gauges (HP/AE/Balance), enemy health bars - every section
@@ -43,8 +230,17 @@ function mdwui.setInCombat(flag)
   -- Only on the TRANSITION - the web re-asserts per combat beat, but here
   -- per-push switching would wrestle a player who tabbed away mid-fight and
   -- let the login batch's idle Status steal whatever tab the layout restored.
+  -- A fight summary on show keeps Combat in front instead, until the player
+  -- leaves the room (mdwui.onCombatRoom) or the next fight starts.
   if flag ~= was then
-    bringToFront(flag and "Combat" or "Character")
+    if flag then
+      -- Enemies or the target can come before any one-shot does, and they
+      -- start the fight just the same.
+      openFight()
+      bringToFront("Combat")
+    elseif not holdingSummary() then
+      bringToFront("Character")
+    end
   end
   mdwui.renderCombat()
   mdwui.updatePromptGauges() -- the prompt bar's enemy gauge clears with combat
@@ -96,6 +292,8 @@ function mdwui.renderCombat()
   local targetId = (target.name and target.name ~= "") and target.id or nil
   local inCombat = mdwui.state.inCombat
   local enemies = mdwui.tbl(combat.Enemies)
+  local t = now()
+  local fx = fxState()
 
   local rows = {}
   local function header(id, text)
@@ -109,6 +307,16 @@ function mdwui.renderCombat()
     rows[#rows + 1] = { id = id, type = "gauge", value = value, max = max,
       text = text, front = mdwui.fillCss(fill), back = backCss,
       fgColor = g.textColor, fontSize = g.fontSize }
+  end
+
+  -- An ambush names the attacker above everything else. Its row comes and
+  -- goes with the fight's first moments, when the idle row is leaving too, so
+  -- the row block it reshapes is being rebuilt anyway.
+  if s.alert and fx.alert and fx.alert.expires > t then
+    local name = fx.alert.name
+    rows[#rows + 1] = { id = "alert", type = "text",
+      text = string.format("<%s>%s", C.alert,
+        (type(name) == "string" and name ~= "") and ("Attacked by " .. name) or "Attacked") }
   end
 
   -- The web client dims the whole panel instead (combat-inactive opacity);
@@ -151,8 +359,11 @@ function mdwui.renderCombat()
 
   header("hdr_player", "PLAYER:")
   if s.hp then
-    local value, max, text, track = mdwui.hpGauge(vitals)
-    gaugeRow("hp", value, max, text, mdwui.hpFillColor(vitals.health, vitals.health_max), track)
+    -- The pulse is a new track stylesheet, which MDW applies as a restyle of
+    -- this row in place - the row set itself does not change shape per hit.
+    local value, max, text, track = mdwui.hpGauge(vitals, s.pulse and fx.pulse and fx.pulse > t)
+    gaugeRow("hp", value, max, withTag(text, s.pulse and liveTag(fx.self, t)),
+      mdwui.hpFillColor(vitals.health, vitals.health_max), track)
   end
   if s.ae then
     local value, max, text, track = mdwui.aeGauge(vitals)
@@ -188,14 +399,33 @@ function mdwui.renderCombat()
     if inCombat then
       for _, enemy in ipairs(enemies) do
         local hp, hpMax = tonumber(enemy.health) or 0, tonumber(enemy.health_max) or 0
+        -- The tag is part of the label, never a row of its own: a row per
+        -- hit would change the row set and rebuild every row on every swing.
         gaugeRow("bar_" .. tostring(enemy.id), hp, hpMax,
-          string.format("%s %s/%s", enemy.name or "?", mdwui.fmtNum(hp), mdwui.fmtNum(hpMax)),
+          withTag(string.format("%s %s/%s", enemy.name or "?", mdwui.fmtNum(hp), mdwui.fmtNum(hpMax)),
+            s.hits and liveTag(fx.tags[tostring(enemy.id)], t)),
           g.enemyFill, mdwui.trackCss(g.enemyTrack))
       end
     end
   end
 
   mdw.setWidgetRows("Combat", rows)
+
+  -- The last fight's summary goes in the console under the rows, where a
+  -- sentence wraps instead of being clipped by an 18 px text row. Rewritten
+  -- only when the sentence, the console or its wrap width changed: this
+  -- render runs on every combat beat, and the rows above never touch the
+  -- console. The wrap is in the memo because Mudlet wraps a line as it is
+  -- written, so a resize needs the sentence written again.
+  local co = widget.content
+  local summary = s.summary and mdwui.state.lastFight and mdwui.state.lastFight.summary or nil
+  local st = mdwui.state
+  if summary ~= st.summaryText
+      or (summary and (co ~= st.summaryConsole or widget._wrapWidth ~= st.summaryWrap)) then
+    st.summaryText, st.summaryConsole, st.summaryWrap = summary, co, widget._wrapWidth
+    co:clear()
+    if summary then co:decho(string.format("<%s>%s\n", C.text, summary)) end
+  end
 end
 
 --- Auto-target is a CLIENT behaviour the server will not do for us (guide
@@ -229,6 +459,125 @@ function mdwui.onCombatStatus()
 end
 
 ---------------------------------------------------------------------------
+-- COMBAT ONE-SHOTS (see COMBAT FEEDBACK above)
+-- Each reads its own payload once, here, and never again: what it leaves
+-- behind is client state the renderers read.
+---------------------------------------------------------------------------
+
+--- Char.Combat.Started: which side the player is on. A defender has been
+-- attacked; an attacker has acted.
+function mdwui.onCombatStarted()
+  local p = combatPayload("Started")
+  local fight = openFight()
+  if p.role == "attacker" then
+    fight.acted = true
+  elseif p.role == "defender" then
+    noteIncoming(fight, p.attacker_name)
+  end
+  fxChanged()
+end
+
+--- Char.Combat.DamageDealt: the player's hit, tagged on the bar of the enemy
+-- it landed on (target_id is the enemy's id in Char.Combat.Enemies).
+function mdwui.onCombatDamageDealt()
+  local p = combatPayload("DamageDealt")
+  openFight().acted = true
+  if combatSettings().hits then
+    local tags = fxState().tags
+    local id = tostring(p.target_id)
+    tags[id] = foldHit(tags[id], tonumber(p.amount) or 0, p.is_critical == true, p.damage_type)
+  end
+  fxChanged()
+end
+
+--- Char.Combat.AttackMissed: the player's swing that found nothing.
+function mdwui.onCombatAttackMissed()
+  local p = combatPayload("AttackMissed")
+  openFight().acted = true
+  if combatSettings().hits then
+    local tags = fxState().tags
+    local id = tostring(p.defender_id)
+    tags[id] = foldMiss(tags[id], p.avoid_type)
+  end
+  fxChanged()
+end
+
+--- Char.Combat.DamageReceived: a hit on the player. The HP gauges pulse red
+-- and carry the damage; each hit restarts the pulse, though never shorter
+-- than a crit's that is still running.
+function mdwui.onCombatDamageReceived()
+  local p = combatPayload("DamageReceived")
+  noteIncoming(openFight(), p.source_name)
+  if combatSettings().pulse then
+    local fx = fxState()
+    local crit = p.is_critical == true
+    fx.self = foldHit(fx.self, tonumber(p.amount) or 0, crit, p.damage_type)
+    fx.pulse = math.max(fx.pulse or 0, now() + (crit and CRIT_PULSE_SECONDS or PULSE_SECONDS))
+  end
+  fxChanged()
+end
+
+--- Char.Combat.AttackAvoided: a swing at the player that missed. The HP
+-- gauges say so, without the pulse - nothing was lost.
+function mdwui.onCombatAttackAvoided()
+  local p = combatPayload("AttackAvoided")
+  noteIncoming(openFight(), p.attacker_name)
+  if combatSettings().pulse then
+    local fx = fxState()
+    fx.self = foldMiss(fx.self, p.avoid_type)
+  end
+  fxChanged()
+end
+
+--- Char.Combat.Ended closes the fight. Only the Ended that closes a fight
+-- carries `totals` and `summary`, and Mudlet merges every payload into the
+-- table it already holds - so a second Ended for the same fight still shows
+-- the first one's sentence. Whether a fight was open is the only honest test
+-- of which Ended this is; any other Ended just clears the combat state.
+function mdwui.onCombatEnded()
+  local p = combatPayload("Ended")
+  local fight = mdwui.state.fight
+  mdwui.state.fight = nil
+  -- The alert is about how the fight began; it has no business outliving it.
+  fxState().alert = nil
+  armFx()
+  local fresh = fight ~= nil and type(p.totals) == "table"
+    and type(p.summary) == "string" and p.summary ~= ""
+  if fresh then
+    mdwui.state.lastFight = { summary = p.summary, roomId = currentRoomId(), held = true }
+  end
+  mdwui.setInCombat(false) -- repaints both surfaces
+  -- Status can say in_combat:false before this arrives, and then the end of
+  -- the fight has already handed the tab back to Character.
+  if fresh and combatSettings().summary then bringToFront("Combat") end
+end
+
+--- Room.Info.Basic (every step): leaving the room a fight ended in lets the
+-- Combat tab go, and Character comes back the way it does when a fight ends
+-- with nothing to show. The same room sent again is not a move.
+function mdwui.onCombatRoom()
+  local last = mdwui.state.lastFight
+  if not (last and last.held) or currentRoomId() == last.roomId then return end
+  local holding = holdingSummary()
+  last.held = false
+  if holding and not mdwui.state.inCombat then bringToFront("Character") end
+end
+
+--- Forget the fight and everything it put on screen: a new character
+-- session (Engine.Reset, which also takes the last summary) or a dropped
+-- connection, where no Ended may ever come for the fight in progress.
+function mdwui.resetCombatFx(withSummary)
+  local holding = withSummary and holdingSummary()
+  mdwui.state.fight = nil
+  mdwui.state.combatFx = nil
+  mdwui.cancelKeyedTimer(FX_TIMER)
+  if withSummary then mdwui.state.lastFight = nil end
+  -- A summary that held the Combat tab lets it go as it leaves, the way a
+  -- step out of the room does: the next character starts on Character.
+  if holding and not mdwui.state.inCombat then bringToFront("Character") end
+end
+
+---------------------------------------------------------------------------
 -- COMBAT WIDGET SETTINGS MENU (web #cw-settings-menu)
 ---------------------------------------------------------------------------
 
@@ -240,6 +589,8 @@ function mdwui.setCombatOption(key, value)
   if value == nil then value = not s[key] end
   s[key] = value and true or false
   mdwui.renderCombat()
+  -- The pulse and the hit tags draw on the prompt bar's gauges as well.
+  mdwui.updatePromptGauges()
   mdwui.saveSettings()
   return s[key]
 end
@@ -250,6 +601,8 @@ local function combatMenuItems()
     return { label = label, checked = s[key] and true or false, keepOpen = true,
       onClick = function() mdwui.setCombatOption(key) end }
   end
+  -- What the widget shows, then the fight feedback, which also reaches the
+  -- prompt bar's gauges.
   return {
     toggle("hp", "HP Gauge"),
     toggle("ae", "AE Gauge"),
@@ -257,6 +610,11 @@ local function combatMenuItems()
     toggle("companion", "Companion"),
     toggle("enemy", "Enemy Gauges"),
     toggle("info", "Enemy Names"),
+    { separator = true },
+    toggle("hits", "Hit Tags"),
+    toggle("pulse", "Health Pulse"),
+    toggle("summary", "Fight Summary"),
+    toggle("alert", "Attack Alert"),
   }
 end
 
@@ -356,17 +714,22 @@ function mdwui.updatePromptGauges()
   if not (mdw and mdw.setPromptGaugeValue) then return end
   local char = (gmcp and gmcp.Char) or {}
   local vitals = char.Vitals or {}
+  -- The fight feedback reaches these gauges too, under the Combat widget's
+  -- own switches: the pulse and its tag on HP, the hit tags on the enemy.
+  local s = combatSettings()
+  local t = now()
+  local fx = fxState()
 
-  local hpValue, hpMax, hpText, hpTrack = mdwui.hpGauge(vitals)
-  mdw.setPromptGaugeValue("hp", hpValue, hpMax, hpText)
+  local hpValue, hpMax, hpText, hpTrack = mdwui.hpGauge(vitals, s.pulse and fx.pulse and fx.pulse > t)
+  mdw.setPromptGaugeValue("hp", hpValue, hpMax, withTag(hpText, s.pulse and liveTag(fx.self, t)))
   -- Band restyles only on crossings - Vitals can arrive 10/sec (guide 4).
   local fill = mdwui.hpFillColor(vitals.health, vitals.health_max)
   if fill ~= mdwui.state.hpFillCss then
     mdwui.state.hpFillCss = fill
     mdw.setPromptGaugeStyle("hp", mdwui.fillCss(fill))
   end
-  -- The track only when the barrier segment moves, for the same reason; with
-  -- no barrier standing it never does.
+  -- The track only when the barrier segment moves or a pulse starts or ends,
+  -- for the same reason; with neither it never does.
   if hpTrack ~= mdwui.state.hpTrackCss then
     mdwui.state.hpTrackCss = hpTrack
     mdw.setPromptGaugeStyle("hp", nil, hpTrack)
@@ -393,8 +756,9 @@ function mdwui.updatePromptGauges()
   local target = (char.Combat or {}).Target or {}
   if mdwui.state.inCombat and target.name and target.name ~= "" then
     mdw.setPromptGaugeValue("enemy", target.hp_current, target.hp_max,
-      string.format("%s %s/%s", target.name,
-        mdwui.fmtNum(target.hp_current), mdwui.fmtNum(target.hp_max)))
+      withTag(string.format("%s %s/%s", target.name,
+        mdwui.fmtNum(target.hp_current), mdwui.fmtNum(target.hp_max)),
+        s.hits and liveTag(fx.tags[tostring(target.id)], t)))
   else
     mdw.setPromptGaugeValue("enemy", 0, 1, "No Enemy")
   end

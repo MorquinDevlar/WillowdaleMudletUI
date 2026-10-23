@@ -49,6 +49,9 @@ read_globals = {
   "enableKey",
   "disableKey",
   "killTimer",
+  -- Seconds with millisecond resolution, for the combat feedback's
+  -- sub-second expiries (os.time() has whole seconds); read guarded.
+  "getEpoch",
   "registerNamedEventHandler",
   "send",
   "sendGMCP",

@@ -1133,6 +1133,110 @@ do
   raiseEvent("gmcp.Char.Inventory.Worn")
 end
 
+-- A Channeler's staff carries its focus crystal inside it (guide 5.4): every
+-- item sends `socket` and `crystal`, the crystal's name empty when nothing is
+-- set. A staff that takes one gets a Crystal: row under its slot, in the same
+-- percentage and level columns, the way the game's equipment command lays it
+-- out; anything else gets no row at all.
+do
+  local function noCrystal()
+    return { name = "", item_level = 0, attunement = 0, details = {} }
+  end
+  local function visible() return (joined(eq):gsub("<%d+,%d+,%d+>", "")) end
+  local function line(pattern)
+    for l in visible():gmatch("([^\n]*)\n") do
+      if l:find(pattern, 1, true) then return l end
+    end
+    return ""
+  end
+  local empty = { id = "", name = "", type = "", sub_type = "", slot = "", uses = 0, quantity = 0,
+    attunement = 0, item_level = 0, details = {}, command = "", socket = false, crystal = noCrystal() }
+  -- The guide's own example payload
+  gmcp.Char.Inventory.Worn = { offhand = empty, body = wornFixture.body,
+    weapon = { id = "!10102:aa", name = "Apprentice Willow Staff", type = "weapon",
+      sub_type = "bludgeoning", slot = "", uses = 0, quantity = 1, attunement = 100, item_level = 2,
+      details = {}, command = "wield", socket = true,
+      crystal = { name = "Cloudy Focus Crystal", item_level = 3, attunement = 100, details = {} } } }
+  raiseEvent("gmcp.Char.Inventory.Worn")
+  local staffRow = line("Apprentice Willow Staff")
+  local crystalRow = line("Cloudy Focus Crystal")
+  check(staffRow == "Mainhand: 100%   (2)  Apprentice Willow Staff"
+    and crystalRow == " Crystal: 100%   (3)  Cloudy Focus Crystal",
+    "a set crystal sits on a Crystal: row with its own share and level, the label right-aligned")
+  check(visible():find("Apprentice Willow Staff\n Crystal:", 1, true) ~= nil,
+    "directly under the staff it is set in")
+  check(crystalRow:find("Cloudy", 1, true) == staffRow:find("Apprentice", 1, true),
+    "and its name starts on the name column")
+  check(joined(eq):find("<74,163,214>100%  <136,136,136> (3)", 1, true) ~= nil,
+    "the share takes its band color and the level the muted gray, as a slot row does")
+  local crystalRowLink = findLink(eq.content, "Cloudy Focus Crystal")
+  check(crystalRowLink ~= nil and crystalRowLink.hint
+    == "Cloudy Focus Crystal\nSet in Apprentice Willow Staff",
+    "the crystal row is a link whose tooltip names the staff it is set in")
+  mdw.closeAllMenus()
+  crystalRowLink.cb()
+  check(H.labels["MDW_ContextMenuTitle"]._echoed[1]:find("Cloudy Focus Crystal", 1, true) ~= nil
+    and H.labels["MDW_ContextMenuItem1"]._echoed[1]:find("Look") ~= nil
+    and H.labels["MDW_ContextMenuItem2"] == nil,
+    "its menu offers Look and nothing else: a crystal comes out only at a bench")
+  H.callbacks["MDW_ContextMenuItem1"].click()
+  check(H.sent[#H.sent] == "look !10102:aa" and H.sentEcho[#H.sent] == false,
+    "and Look looks at the staff, which shows the crystal in full")
+
+  -- Swapped in place: Mudlet merges the next payload into the table it holds,
+  -- so the new crystal overwrites the old one's fields and nothing of the old
+  -- one may survive the repaint.
+  local held = gmcp.Char.Inventory.Worn.weapon.crystal
+  held.name, held.item_level, held.attunement, held.details = "Pale Humming Orb", 12, 60, { "enchanted" }
+  raiseEvent("gmcp.Char.Inventory.Worn")
+  check(line("Crystal:") == " Crystal:  60%  (12)  [E] Pale Humming Orb"
+    and not visible():find("Cloudy", 1, true),
+    "a crystal swapped in place replaces the old one, with its own share, level and flags")
+  check(findLink(eq.content, "Pale Humming Orb").hint
+    == "Pale Humming Orb\nSet in Apprentice Willow Staff\nEnchanted",
+    "and its tooltip carries its badges")
+
+  -- Only a Channeler draws on the crystal, so anyone else's wielded staff
+  -- sends 0: the row prints 0% in the bottom band rather than hiding it.
+  held.attunement = 0
+  raiseEvent("gmcp.Char.Inventory.Worn")
+  check(line("Crystal:") == " Crystal:   0%  (12)  [E] Pale Humming Orb"
+    and joined(eq):find("<225,90,90>  0%", 1, true) ~= nil,
+    "a staff wielded by someone who is not a Channeler shows its crystal at 0%, in red")
+
+  -- Taken out: the server sends the empty crystal, name "" and all, which the
+  -- merge writes over the set one.
+  for key, value in pairs(noCrystal()) do held[key] = value end
+  raiseEvent("gmcp.Char.Inventory.Worn")
+  local emptyRow = line("Crystal:")
+  check(emptyRow == " Crystal: " .. string.rep(" ", 12) .. "-nothing-"
+    and not visible():find("Pale Humming Orb", 1, true),
+    "an empty socket reads -nothing- on the Crystal: row, the old crystal gone")
+  check(emptyRow:find("-nothing-", 1, true) == staffRow:find("Apprentice", 1, true),
+    "with -nothing- on the name column like an empty slot's")
+  check(findLink(eq.content, "Crystal:") == nil and #eq.content._links == 2,
+    "and an empty socket is not a link: the staff and the vest are the only two")
+
+  -- The staff unwielded: the slot's empty placeholder takes no crystal, so the
+  -- row goes with the staff.
+  gmcp.Char.Inventory.Worn.weapon = empty
+  raiseEvent("gmcp.Char.Inventory.Worn")
+  check(not visible():find("Crystal:", 1, true), "an empty weapon slot has no Crystal: row")
+
+  -- Anything that takes no crystal has no row: the live shape, socket false
+  -- and an empty crystal, renders exactly as an older server's with neither.
+  gmcp.Char.Inventory.Worn = wornFixture
+  wornFixture.weapon.socket = false
+  wornFixture.weapon.crystal = noCrystal()
+  raiseEvent("gmcp.Char.Inventory.Worn")
+  local swordText = visible()
+  wornFixture.weapon.socket = nil
+  wornFixture.weapon.crystal = nil
+  raiseEvent("gmcp.Char.Inventory.Worn")
+  check(not swordText:find("Crystal:", 1, true) and swordText == visible(),
+    "a sword sends socket false and an empty crystal, and renders as one with neither key")
+end
+
 -- Inventory: the web client's numbered list (updateInventoryList) with the
 -- "N out of max items." footer over a rule; rows carry the item tooltip.
 raiseEvent("gmcp.Char.Inventory.Backpack.Items")
@@ -1179,6 +1283,72 @@ do
     "an empty, missing or non-string slot leaves the Type (Subtype) line as it was")
   check(hint("bare face tattoo") == "bare face tattoo\nFace ink\nUse: Wear",
     "and a slot with no sub_type stands alone")
+  gmcp.Char.Inventory.Backpack.Items = backpackItems
+  raiseEvent("gmcp.Char.Inventory.Backpack.Items")
+end
+-- A staff in the pack names its focus crystal on a line under its own, as the
+-- game's inventory command does (guide 5.5), with the share only while it is
+-- short of full. A loose crystal is an item of its own, gemstone/focus with an
+-- empty command: set into a staff at a bench, never worn, so no verb.
+do
+  local function noCrystal()
+    return { name = "", item_level = 0, attunement = 0, details = {} }
+  end
+  -- A staff from the guide's example payload, holding the given crystal
+  local function staffItem(crystal)
+    return { id = "!10102:aa", name = "Apprentice Willow Staff", type = "weapon",
+      sub_type = "bludgeoning", slot = "", uses = 0, quantity = 1, attunement = 100, item_level = 2,
+      details = {}, command = "wield", socket = true, crystal = crystal }
+  end
+  local backpackItems = gmcp.Char.Inventory.Backpack.Items
+  local half = staffItem({ name = "Pale Humming Orb", item_level = 12, attunement = 60,
+    details = { "cursed" } })
+  half.id, half.name = "!10021:bb", "Ironwood Staff"
+  local bare = staffItem(noCrystal())
+  bare.id, bare.name = "!10034:cc", "Willowwood Greatstaff"
+  gmcp.Char.Inventory.Backpack.Items = {
+    staffItem({ name = "Cloudy Focus Crystal", item_level = 3, attunement = 100, details = {} }),
+    half,
+    bare,
+    { id = "!20125:dd", name = "Cloudy Focus Crystal", type = "gemstone", sub_type = "focus",
+      slot = "", uses = 0, quantity = 1, attunement = 100, item_level = 3, details = {},
+      command = "", socket = false, crystal = noCrystal() },
+    { id = "!10100:1", name = "Rusty Sword", type = "weapon", sub_type = "slashing", slot = "",
+      uses = 0, quantity = 1, attunement = 100, item_level = 1, details = {}, command = "wield",
+      socket = false, crystal = noCrystal() },
+  }
+  raiseEvent("gmcp.Char.Inventory.Backpack.Items")
+  local invVisible = joined(inv):gsub("<%d+,%d+,%d+>", "")
+  check(invVisible:find(" 1 - Apprentice Willow Staff\n     Crystal: Cloudy Focus Crystal\n"
+      .. " 2 - Ironwood Staff\n     Crystal: Pale Humming Orb (60%)\n"
+      .. " 3 - Willowwood Greatstaff\n     Crystal: -nothing-\n"
+      .. " 4 - Cloudy Focus Crystal\n 5 - Rusty Sword\n", 1, true) == 1,
+    "each staff names its crystal under its own name, a full share unprinted, an empty socket -nothing-")
+  check(select(2, invVisible:gsub("Crystal:", "")) == 3 and invVisible:find("5 out of 20 items.", 1, true),
+    "only the three staves get the line, and the numbers and the footer count items, not lines")
+  check(joined(inv):find("<224,176,32>(60%)", 1, true) ~= nil,
+    "a share short of full takes its band color")
+  local orb = findLink(inv.content, "Pale Humming Orb")
+  check(orb ~= nil and orb.hint == "Pale Humming Orb\nSet in Ironwood Staff\nCursed",
+    "the crystal line is a link whose tooltip names its staff and its badges")
+  mdw.closeAllMenus()
+  orb.cb()
+  check(H.labels["MDW_ContextMenuItem1"]._echoed[1]:find("Look") ~= nil
+    and H.labels["MDW_ContextMenuItem2"] == nil,
+    "and its menu offers Look alone")
+  H.callbacks["MDW_ContextMenuItem1"].click()
+  check(H.sent[#H.sent] == "look !10021:bb", "which looks at the staff it is set in")
+  check(findLink(inv.content, "nothing") == nil and #inv.content._links == 7,
+    "an empty socket is no link: five items and two set crystals")
+  local loose = findLink(inv.content, "4 %- <")
+  check(loose.hint == "Cloudy Focus Crystal\nGemstone (Focus)",
+    "a loose crystal's tooltip offers no Use: line")
+  mdw.closeAllMenus()
+  loose.cb()
+  check(H.labels["MDW_ContextMenuItem1"]._echoed[1]:find("Look") ~= nil
+    and H.labels["MDW_ContextMenuItem2"]._echoed[1]:find("Drop") ~= nil,
+    "and its menu leads with Look: nothing wears or wields it")
+  mdw.closeAllMenus()
   gmcp.Char.Inventory.Backpack.Items = backpackItems
   raiseEvent("gmcp.Char.Inventory.Backpack.Items")
 end
@@ -1541,6 +1711,443 @@ do
   raiseEvent("gmcp.Group.Info")
 end
 mdw.closeAllMenus()
+
+-- 5c. Fight feedback from the combat one-shots: hit tags on the enemy bars,
+-- the health pulse, the fight summary and the attack alert. Mudlet keeps the
+-- last one-shot payload in the gmcp table for good, so every effect is
+-- client state with an expiry, set by the handler; the clock is the stub's
+-- getEpoch, moved by hand, and the one expiry timer is fired by its key.
+-- One block around the lot: the suite is at Lua 5.1's 200-local cap, and
+-- the helpers are shared by every part.
+do
+  local fx = {}
+  do
+    fx.savedCombat, fx.savedRoom = gmcp.Char.Combat, gmcp.Room
+    fx.timersAtStart = #mdwui.state.timers
+    function fx.bar(id) return combat._rows["bar_" .. id].el.text._echoed[1] end
+    function fx.hpText() return combat._rows["hp"].el.text._echoed[1] end
+    function fx.span(color, text) return string.format('<span style="color:%s">%s</span>', color, text) end
+    -- Fires the pending expiry timer, if there is one, and says which it was.
+    function fx.fire()
+      local id = mdwui.state.keyedTimers and mdwui.state.keyedTimers.combatFx
+      local fn = id and H.timers[id]
+      if fn then
+        H.timers[id] = nil
+        fn()
+      end
+      return id
+    end
+    -- Nothing on screen: the renders re-seed the table, so empty, not nil.
+    function fx.empty()
+      local state = mdwui.state.combatFx
+      return state == nil or (next(state.tags) == nil and not state.self and not state.pulse
+        and not state.alert)
+    end
+    function fx.event(node, payload)
+      gmcp.Char.Combat[node] = payload
+      raiseEvent("gmcp.Char.Combat." .. node)
+    end
+    function fx.dealt(id, amount, damageType, crit)
+      fx.event("DamageDealt", { target_id = id, target_type = "mob", target_name = "a goblin",
+        amount = amount, damage_type = damageType, weapon_name = "a rusty sword", ability_name = "",
+        is_critical = crit or false, is_killing_blow = false })
+    end
+    function fx.received(amount, crit)
+      fx.event("DamageReceived", { source_id = 6, source_type = "mob", source_name = "a wolf",
+        amount = amount, damage_type = "physical", weapon_name = "", ability_name = "",
+        is_critical = crit or false, is_killing_blow = false })
+    end
+    -- A fight under way, the goblin targeted
+    gmcp.Char.Combat = {
+      Enemies = { { id = 5, name = "a goblin", health = 30, health_max = 40 },
+                  { id = 6, name = "a wolf", health = 10, health_max = 25 } },
+      Target = { id = 5, name = "a goblin", hp_current = 30, hp_max = 40 },
+      Status = { in_combat = true, in_melee = true, combat_action = "" },
+    }
+    gmcp.Room = { Info = { Basic = { id = 101, area = "Fields" } } }
+    raiseEvent("gmcp.Char.Combat.Status")
+    raiseEvent("gmcp.Char.Combat.Enemies")
+    raiseEvent("gmcp.Char.Combat.Target")
+    fx.event("Started", { role = "attacker", target_id = 5, target_type = "mob",
+      target_name = "a goblin", initiated_by = "attack" })
+  end
+
+  -- Hit tags: numbers only, coloured by damage type, on the bar the hit landed
+  -- on and on the prompt bar's enemy gauge while that enemy is the target.
+  do
+    local sig, goblin = combat._rowSig, combat._rows["bar_5"]
+    fx.dealt(5, 34, "physical")
+    check(fx.bar(5) == "a goblin 30/40 " .. fx.span("#ff5f5f", "-34"),
+      "a hit tags the bar it landed on, coloured as physical")
+    check(combat._rowSig == sig and combat._rows["bar_5"] == goblin,
+      "the tag rides the gauge label: no row is rebuilt for it")
+    check(fx.bar(6) == "a wolf 10/25", "the other bars carry no tag")
+    check(mdw.promptGauges.enemy.text._echoed[1] == "a goblin 30/40 " .. fx.span("#ff5f5f", "-34"),
+      "the prompt bar's enemy gauge carries the target's tag")
+    check(#mdwui.state.timers == fx.timersAtStart + 1, "one expiry timer is armed")
+    -- 0.1 s later, a fire crit on the same bar: one number, summed, a crit
+    H.epoch = H.epoch + 0.1
+    fx.dealt(5, 20, "fire", true)
+    check(fx.bar(5) == "a goblin 30/40 " .. fx.span("#ff8700", "<b>CRIT -54</b>"),
+      "hits within 250 ms merge: summed, CRIT and bold if either was a crit")
+    check(#mdwui.state.timers == fx.timersAtStart + 1,
+      "a re-armed expiry replaces its timer instead of adding one per hit")
+    check(math.abs(H.timerDelays[mdwui.state.keyedTimers.combatFx] - 1.81) < 0.001,
+      "and is armed for the crit's 1.8 s")
+    -- A partly dodged attack sends its damage and a miss together
+    H.epoch = H.epoch + 0.1
+    fx.event("AttackMissed", { defender_id = 5, defender_type = "mob", defender_name = "a goblin",
+      avoid_type = "dodge", weapon_name = "a rusty sword" })
+    check(fx.bar(5):find("CRIT -54", 1, true) ~= nil, "a miss never covers damage younger than 250 ms")
+    H.epoch = H.epoch + 0.4
+    fx.event("AttackMissed", { defender_id = 5, defender_type = "mob", defender_name = "a goblin",
+      avoid_type = "dodge", weapon_name = "a rusty sword" })
+    check(fx.bar(5) == "a goblin 30/40 " .. fx.span("#b2b2b2", "dodged"),
+      "later, a dodge replaces it, in grey")
+    -- After a miss, a hit starts a tag of its own rather than adding to it
+    H.epoch = H.epoch + 0.1
+    fx.dealt(5, 7, "earth")
+    check(fx.bar(5) == "a goblin 30/40 " .. fx.span("#d7af5f", "-7"), "a hit replaces a miss")
+    H.epoch = H.epoch + 0.1
+    fx.dealt(6, 3, "shadow")
+    check(fx.bar(6) == "a wolf 10/25 " .. fx.span("#ff5f5f", "-3"),
+      "a damage type with no colour of its own draws as physical")
+    check(mdw.promptGauges.enemy.text._echoed[1] == "a goblin 30/40 " .. fx.span("#d7af5f", "-7"),
+      "a hit on another enemy leaves the target's gauge alone")
+    H.epoch = H.epoch + 0.3
+    fx.event("AttackMissed", { defender_id = 6, defender_type = "mob", defender_name = "a wolf",
+      avoid_type = "miss", weapon_name = "a rusty sword" })
+    check(fx.bar(6) == "a wolf 10/25 " .. fx.span("#b2b2b2", "missed"), "a plain miss reads missed")
+    H.epoch = H.epoch + 0.1
+    fx.dealt(5, 9, "water")
+    check(fx.bar(5) == "a goblin 30/40 " .. fx.span("#5fafff", "-9"),
+      "and a hit past 250 ms replaces the tag rather than adding to it")
+
+    -- Expiry: one timer for the earliest deadline, re-armed for the next.
+    -- The wolf's miss runs out 0.9 s after it, 0.8 s from here, and the
+    -- goblin's hit 1.2 s from here.
+    H.epoch = H.epoch + 0.85
+    fx.fire()
+    check(fx.bar(6) == "a wolf 10/25" and fx.bar(5):find("-9", 1, true) ~= nil,
+      "the expiry timer clears the tag that ran out and keeps the other")
+    check(mdwui.state.keyedTimers.combatFx ~= nil and #mdwui.state.timers == fx.timersAtStart + 1,
+      "and re-arms itself for the next")
+    check(math.abs(H.timerDelays[mdwui.state.keyedTimers.combatFx] - 0.36) < 0.001,
+      "for the moment the goblin's tag runs out")
+    H.epoch = H.epoch + 0.4
+    fx.fire()
+    check(fx.bar(5) == "a goblin 30/40" and mdw.promptGauges.enemy.text._echoed[1] == "a goblin 30/40",
+      "the last tag clears from the bar and the prompt gauge")
+    check(mdwui.state.keyedTimers.combatFx == nil and #mdwui.state.timers == fx.timersAtStart
+      and next(mdwui.state.combatFx.tags) == nil,
+      "with nothing left, no timer stays armed and the state is empty")
+    -- A paint never trusts the timer: with it gone (an MDW teardown kills it),
+    -- a tag past its deadline must still not come back.
+    fx.dealt(5, 11, "physical")
+    mdwui.cancelKeyedTimer("combatFx")
+    H.epoch = H.epoch + 1.3
+    mdwui.renderCombat()
+    check(fx.bar(5) == "a goblin 30/40", "a repaint drops a tag past its deadline without the timer")
+    mdwui.state.combatFx.tags = {}
+  end
+
+  -- The health pulse: a hit on the player turns the HP tracks red for a moment,
+  -- with the damage in the label; a miss names itself without the pulse.
+  do
+    local g = mdwui.config.gauges
+    local v = gmcp.Char.Vitals
+    local hpRow = combat._rows["hp"]
+    local plain, red = mdwui.trackCss(g.hpTrack), mdwui.trackCss(g.hpPulse)
+    check(hpRow.back == plain and mdw.promptGauges.hp.backCSS == plain, "the HP tracks start plain")
+    fx.received(12)
+    check(hpRow.back == red and mdw.promptGauges.hp.backCSS == red and combat._rows["hp"] == hpRow,
+      "a hit pulses both HP tracks red, restyling the row in place")
+    check(fx.hpText() == "HP 80/120 " .. fx.span("#ff5f5f", "-12")
+      and mdw.promptGauges.hp.text._echoed[1] == "HP 80/120 " .. fx.span("#ff5f5f", "-12"),
+      "and both labels carry the damage")
+    check(combat._rows["alert"] == nil, "no alert: the player struck first in this fight")
+    H.epoch = H.epoch + 0.46
+    fx.fire()
+    check(hpRow.back == plain and mdw.promptGauges.hp.backCSS == plain,
+      "after 0.45 s both tracks are plain again")
+    check(fx.hpText():find("-12", 1, true) ~= nil, "while the tag stays a while longer")
+    H.epoch = H.epoch + 0.8
+    fx.fire()
+    check(fx.hpText() == "HP 80/120", "until it runs out too")
+    -- A crit pulses longer, and each hit restarts it
+    fx.received(30, true)
+    H.epoch = H.epoch + 0.5
+    fx.fire()
+    check(hpRow.back == red and fx.hpText() == "HP 80/120 " .. fx.span("#ff5f5f", "<b>CRIT -30</b>"),
+      "a crit's pulse is still up at 0.5 s")
+    H.epoch = H.epoch + 0.3
+    fx.fire()
+    check(hpRow.back == plain, "and done by 0.75 s")
+    fx.received(5)
+    H.epoch = H.epoch + 0.3
+    fx.received(6)
+    H.epoch = H.epoch + 0.3
+    fx.fire()
+    check(hpRow.back == red, "a second hit restarts the pulse")
+    -- A standing barrier keeps its segment through the pulse
+    v.barrier = 30
+    fx.received(4)
+    check(hpRow.back:find(g.hpBarrier, 1, true) ~= nil and hpRow.back:find(g.hpPulse, 1, true) ~= nil
+      and hpRow.back:find(g.hpTrack, 1, true) == nil
+      and mdw.promptGauges.hp.backCSS == hpRow.back,
+      "under a barrier the pulse reddens the track and keeps the barrier's segment")
+    H.epoch = H.epoch + 2
+    fx.fire()
+    check(hpRow.back:find(g.hpTrack, 1, true) ~= nil and hpRow.back:find(g.hpPulse, 1, true) == nil,
+      "and the plain track comes back around it")
+    v.barrier = nil
+    raiseEvent("gmcp.Char.Vitals")
+    fx.event("AttackAvoided", { attacker_id = 6, attacker_type = "mob", attacker_name = "a wolf",
+      avoid_type = "dodge", weapon_name = "" })
+    check(fx.hpText() == "HP 80/120 " .. fx.span("#b2b2b2", "dodged") and hpRow.back == plain,
+      "a swing the player dodged reads dodged, with no pulse")
+    H.epoch = H.epoch + 1
+    fx.fire()
+    check(fx.hpText() == "HP 80/120" and mdwui.state.keyedTimers.combatFx == nil, "and clears")
+  end
+
+  -- The fight summary: the first Ended of a fight carries the game's sentence.
+  -- It shows in the console under the rows and holds the Combat tab in front
+  -- until the player leaves the room or fights again.
+  do
+    local sentence = "You fought a goblin and a wolf for 12 seconds, dealt 54 damage and took 47."
+    gmcp.Char.Combat.Status = { in_combat = false }
+    -- Every tab the end of the fight fronts, in order
+    local fronted, realShowStack = {}, mdw.showStack
+    mdw.showStack = function(group, name, ...)
+      fronted[#fronted + 1] = name
+      return realShowStack(group, name, ...)
+    end
+    fx.event("Ended", { reason = "combat-complete", duration = 12,
+      totals = { dealt = 54, taken = 47 }, summary = sentence })
+    mdw.showStack = realShowStack
+    check(not mdwui.state.inCombat and mdwui.state.fight == nil and combat._rows["idle"] ~= nil,
+      "Ended closes the fight and clears the display")
+    check(joined(combat) == "<" .. mdwui.config.colors.text .. ">" .. sentence .. "\n"
+      and mdwui.state.lastFight.summary == sentence,
+      "the summary shows in the Combat console, below the rows")
+    check(charStack.activeMember == "Combat" and table.concat(fronted, ",") == "Combat",
+      "and the Combat tab stays in front for it, Character never fronted in between")
+    local clears = combat.content._clears or 0
+    raiseEvent("gmcp.Char.Vitals")
+    raiseEvent("gmcp.Group.Vitals")
+    check((combat.content._clears or 0) == clears, "repaints leave an unchanged summary alone")
+    -- A second Ended for the same fight: Mudlet merged it into the table that
+    -- still holds the sentence, and it must not count as a fight of its own.
+    gmcp.Char.Combat.Ended.reason = "fled"
+    raiseEvent("gmcp.Char.Combat.Ended")
+    check((combat.content._clears or 0) == clears and charStack.activeMember == "Combat",
+      "a second Ended changes nothing")
+    raiseEvent("gmcp.Room.Info.Basic")
+    check(charStack.activeMember == "Combat", "the same room sent again is not a move")
+    gmcp.Room.Info.Basic.id = 102
+    raiseEvent("gmcp.Room.Info.Basic")
+    check(charStack.activeMember == "Character", "leaving the room hands the tab back to Character")
+    check(joined(combat):find(sentence, 1, true) ~= nil, "while the summary itself stays")
+    raiseEvent("gmcp.Char.Combat.Ended")
+    check(charStack.activeMember == "Character" and not mdwui.state.lastFight.held,
+      "a late Ended for the same fight, merged over the first, does not hold the tab again")
+    mdw.selectStackTab(charStack, "Group")
+    gmcp.Room.Info.Basic.id = 103
+    raiseEvent("gmcp.Room.Info.Basic")
+    check(charStack.activeMember == "Group", "and only once: the next step leaves the player's tab alone")
+    -- The width changes: Mudlet wraps a line as it is written, so the sentence
+    -- is written again at the new width.
+    combat._wrapWidth = (combat._wrapWidth or 30) + 5
+    mdwui.renderCombat()
+    check((combat.content._clears or 0) == clears + 1 and joined(combat):find(sentence, 1, true) ~= nil,
+      "a new wrap width writes the summary again")
+    -- The next fight starts: the summary is history
+    fx.event("Started", { role = "attacker", target_id = 5, target_type = "mob",
+      target_name = "a goblin", initiated_by = "attack" })
+    check(joined(combat) == "" and mdwui.state.lastFight == nil, "the next fight clears the summary")
+    -- Status can end the fight first: Character comes back, then the summary
+    -- brings Combat to the front again.
+    gmcp.Char.Combat.Status = { in_combat = true, in_melee = true, combat_action = "" }
+    raiseEvent("gmcp.Char.Combat.Status")
+    gmcp.Char.Combat.Status = { in_combat = false }
+    raiseEvent("gmcp.Char.Combat.Status")
+    check(charStack.activeMember == "Character", "Status ending the fight first returns Character")
+    fx.event("Ended", { reason = "combat-complete", duration = 4,
+      totals = { dealt = 9, taken = 0 }, summary = "You killed a goblin in 4 seconds." })
+    check(charStack.activeMember == "Combat" and joined(combat):find("killed a goblin", 1, true) ~= nil,
+      "and the Ended with a summary fronts Combat again")
+    -- An Ended without totals only clears the combat state
+    fx.event("Started", { role = "attacker", target_id = 5, target_type = "mob",
+      target_name = "a goblin", initiated_by = "attack" })
+    gmcp.Char.Combat.Status = { in_combat = true, in_melee = true, combat_action = "" }
+    raiseEvent("gmcp.Char.Combat.Status")
+    fx.event("Ended", { reason = "fled", duration = 2 })
+    check(charStack.activeMember == "Character" and joined(combat) == "" and mdwui.state.lastFight == nil,
+      "an Ended without totals shows nothing and hands the tab back")
+    -- A closed Combat widget holds nothing. Closed by overriding the one
+    -- question bringToFront asks, so the group's tabs stay as they are.
+    mdw.selectStackTab(charStack, "Group")
+    combat.isVisible = function() return false end
+    fx.event("Started", { role = "attacker", target_id = 5, target_type = "mob",
+      target_name = "a goblin", initiated_by = "attack" })
+    gmcp.Char.Combat.Status = { in_combat = true, in_melee = true, combat_action = "" }
+    raiseEvent("gmcp.Char.Combat.Status")
+    fx.event("Ended", { reason = "combat-complete", duration = 5,
+      totals = { dealt = 12, taken = 3 }, summary = "You beat a goblin in 5 seconds." })
+    check(charStack.activeMember == "Character" and mdwui.state.lastFight ~= nil,
+      "with the Combat widget closed, the summary holds nothing and Character comes back")
+    combat.isVisible = nil
+  end
+
+  -- The attack alert: once per fight, on the first incoming event, and only
+  -- when the player has not acted yet.
+  do
+    local alertText = "<" .. mdwui.config.colors.alert .. ">Attacked by a wolf"
+    fx.event("Started", { role = "defender", attacker_id = 6, attacker_type = "mob",
+      attacker_name = "a wolf", initiated_by = "aggro" })
+    local alert = combat._rows["alert"]
+    check(alert ~= nil and alert.text == alertText and combat._rowDefs[1].id == "alert",
+      "an ambush names the attacker in red, above everything else")
+    gmcp.Char.Combat.Status = { in_combat = true, in_melee = true, combat_action = "" }
+    raiseEvent("gmcp.Char.Combat.Status")
+    check(combat._rows["alert"] ~= nil and combat._rows["alert"].text == alertText
+      and combat._rows["idle"] == nil,
+      "and stays through the fight's opening repaints")
+    H.epoch = H.epoch + 1
+    fx.received(8)
+    check(combat._rows["alert"].text == alertText, "a later hit does not start it again")
+    H.epoch = H.epoch + 1.01
+    fx.fire()
+    check(combat._rows["alert"] == nil, "it goes after 2 s")
+    fx.received(8)
+    check(combat._rows["alert"] == nil, "once per fight: the next hit brings no second alert")
+    fx.event("Ended", { reason = "combat-complete", duration = 3 })
+    -- The first incoming event decides: a dodged swing counts too
+    fx.event("AttackAvoided", { attacker_id = 6, attacker_type = "mob", attacker_name = "a wolf",
+      avoid_type = "miss", weapon_name = "" })
+    check(combat._rows["alert"] ~= nil and combat._rows["alert"].text == alertText,
+      "a swing the player avoided counts as the first incoming event")
+    fx.event("Ended", { reason = "combat-complete", duration = 3 })
+    check(combat._rows["alert"] == nil, "Ended takes the alert with the fight")
+    -- The player struck first: no alert, whatever comes back
+    fx.dealt(6, 5, "physical")
+    fx.received(8)
+    check(combat._rows["alert"] == nil, "no alert when the player acted first")
+    fx.event("Ended", { reason = "combat-complete", duration = 3 })
+    fx.event("AttackMissed", { defender_id = 6, defender_type = "mob", defender_name = "a wolf",
+      avoid_type = "miss", weapon_name = "a rusty sword" })
+    fx.event("Started", { role = "defender", attacker_id = 6, attacker_type = "mob",
+      attacker_name = "a wolf", initiated_by = "aggro" })
+    check(combat._rows["alert"] == nil, "a missed swing is acting too")
+    fx.event("Ended", { reason = "combat-complete", duration = 3 })
+    H.epoch = H.epoch + 2
+    fx.fire()
+  end
+
+  -- Every effect has its own switch, and a switch off draws nothing of it.
+  -- The widget menu carries them under the sections, past a divider.
+  do
+    local g = mdwui.config.gauges
+    local settings = mdw.gameSettings[mdwui.packageName].combat
+    H.callbacks["MDW_Combat_MenuBtn"].click()
+    check(H.labels["MDW_ContextMenuItem8"]._echoed[1]:find("[x] Hit Tags", 1, true) ~= nil
+      and H.labels["MDW_ContextMenuItem9"]._echoed[1]:find("[x] Health Pulse", 1, true) ~= nil
+      and H.labels["MDW_ContextMenuItem10"]._echoed[1]:find("[x] Fight Summary", 1, true) ~= nil
+      and H.labels["MDW_ContextMenuItem11"]._echoed[1]:find("[x] Attack Alert", 1, true) ~= nil,
+      "the Combat menu has a row per feedback switch, each on by default")
+    H.callbacks["MDW_ContextMenuItem8"].click()
+    check(settings.hits == false
+      and H.labels["MDW_ContextMenuItem8"]._echoed[1]:find("[ ] Hit Tags", 1, true) ~= nil,
+      "and a row flips its switch")
+    H.callbacks["MDW_ContextMenuItem8"].click()
+    mdw.closeAllMenus()
+    check(settings.hits == true, "and back")
+    gmcp.Char.Combat.Status = { in_combat = true, in_melee = true, combat_action = "" }
+    raiseEvent("gmcp.Char.Combat.Status")
+    mdwui.setCombatOption("hits", false)
+    fx.dealt(5, 34, "physical")
+    check(fx.bar(5) == "a goblin 30/40" and mdw.promptGauges.enemy.text._echoed[1] == "a goblin 30/40",
+      "hits off: no tag on the bar or the prompt gauge")
+    mdwui.setCombatOption("hits", true)
+    fx.dealt(5, 34, "physical")
+    mdwui.setCombatOption("hits", false)
+    check(fx.bar(5) == "a goblin 30/40" and mdw.promptGauges.enemy.text._echoed[1] == "a goblin 30/40",
+      "switched off mid-tag, the tag leaves both gauges at once")
+    mdwui.setCombatOption("hits", true)
+    mdwui.setCombatOption("pulse", false)
+    fx.received(12)
+    check(combat._rows["hp"].back == mdwui.trackCss(g.hpTrack) and fx.hpText() == "HP 80/120"
+      and mdw.promptGauges.hp.backCSS == mdwui.trackCss(g.hpTrack),
+      "pulse off: a hit neither reddens the HP tracks nor tags them")
+    mdwui.setCombatOption("pulse", true)
+    fx.received(12)
+    mdwui.setCombatOption("pulse", false)
+    check(combat._rows["hp"].back == mdwui.trackCss(g.hpTrack) and fx.hpText() == "HP 80/120"
+      and mdw.promptGauges.hp.backCSS == mdwui.trackCss(g.hpTrack)
+      and mdw.promptGauges.hp.text._echoed[1] == "HP 80/120",
+      "switched off mid-pulse, both HP gauges are plain again at once")
+    mdwui.setCombatOption("pulse", true)
+    fx.event("Ended", { reason = "combat-complete", duration = 3 })
+    mdwui.setCombatOption("alert", false)
+    fx.event("Started", { role = "defender", attacker_id = 6, attacker_type = "mob",
+      attacker_name = "a wolf", initiated_by = "aggro" })
+    check(combat._rows["alert"] == nil, "alert off: no alert row")
+    mdwui.setCombatOption("alert", true)
+    check(combat._rows["alert"] ~= nil, "and on again, the alert still running shows")
+    mdwui.setCombatOption("summary", false)
+    fx.event("Ended", { reason = "combat-complete", duration = 3,
+      totals = { dealt = 0, taken = 0 }, summary = "You and a wolf traded no blows." })
+    check(joined(combat) == "" and charStack.activeMember == "Character",
+      "summary off: nothing in the console, and Character comes back as before")
+    mdwui.setCombatOption("summary", true)
+    check(joined(combat):find("traded no blows", 1, true) ~= nil,
+      "on again, the last fight's summary shows")
+    H.epoch = H.epoch + 2
+    fx.fire()
+  end
+
+  -- A dropped connection forgets the fight and its effects, the summary kept
+  -- for the next login's Engine.Reset, which takes that too.
+  do
+    local fixture = gmcp
+    fx.event("Started", { role = "defender", attacker_id = 6, attacker_type = "mob",
+      attacker_name = "a wolf", initiated_by = "aggro" })
+    fx.dealt(5, 10, "physical")
+    fx.received(10)
+    fx.event("Ended", { reason = "combat-complete", duration = 3,
+      totals = { dealt = 10, taken = 10 }, summary = "A short fight." })
+    fx.event("Started", { role = "defender", attacker_id = 6, attacker_type = "mob",
+      attacker_name = "a wolf", initiated_by = "aggro" })
+    fx.dealt(5, 10, "physical")
+    fx.received(10)
+    mdwui.state.lastFight = { summary = "A short fight.", roomId = 103, held = false }
+    raiseEvent("sysDisconnectionEvent")
+    check(mdwui.state.fight == nil and fx.empty()
+      and mdwui.state.keyedTimers.combatFx == nil and #mdwui.state.timers == fx.timersAtStart,
+      "a disconnect forgets the fight, its effects and their timer")
+    check(combat._rows["alert"] == nil and fx.hpText() == "HP 80/120"
+      and combat._rows["hp"].back == mdwui.trackCss(mdwui.config.gauges.hpTrack),
+      "and repaints without them")
+    check(mdwui.state.lastFight ~= nil, "the summary stays through a disconnect")
+    -- The next fight after a reconnect starts fresh: an ambush alerts again
+    fx.event("Started", { role = "defender", attacker_id = 6, attacker_type = "mob",
+      attacker_name = "a wolf", initiated_by = "aggro" })
+    check(combat._rows["alert"] ~= nil, "and the next fight is a fight of its own")
+    fx.received(10)
+    mdwui.state.lastFight = { summary = "A short fight.", roomId = 103, held = true }
+    raiseEvent("gmcp.Engine.Reset")
+    check(mdwui.state.fight == nil and fx.empty() and mdwui.state.lastFight == nil
+      and mdwui.state.keyedTimers.combatFx == nil,
+      "Engine.Reset forgets the fight, its effects and the summary")
+    check(joined(combat) == "" and combat._rows["alert"] == nil and charStack.activeMember == "Character",
+      "and the Combat widget shows none of it, the tab the summary held handed back")
+    gmcp = fixture
+    gmcp.Char.Combat, gmcp.Room = fx.savedCombat, fx.savedRoom
+    mdwui.renderCombat()
+    mdwui.updatePromptGauges()
+  end
+end
 
 -- 5b. Music (guide 5.16): the catalog and the settings are two packages, and
 -- the Sound HEADER MENU is a pure read of both - its `items` is a function,
@@ -2017,6 +2624,12 @@ check(#comm.tabsByName["All"]._buffer >= 1, "All tab mirrors the message")
 gmcp.Comm.Channel = { channel = "wibble", text = "odd", ansi = "odd" }
 raiseEvent("gmcp.Comm.Channel")
 check(#comm.tabsByName["Global"]._buffer == 1, "unknown channels land in Global")
+gmcp.Comm.Channel = { channel = "emote", sender = "Aria", text = "waves", ansi = "Aria waves" }
+raiseEvent("gmcp.Comm.Channel")
+check(#comm.tabsByName["Room"]._buffer == 2, "emote routed to the Room tab")
+gmcp.Comm.Channel = { channel = "whisper", sender = "Aria", text = "psst", ansi = "Aria whispers to you, \"psst\"" }
+raiseEvent("gmcp.Comm.Channel")
+check(#comm.tabsByName["Tells"]._buffer == 1, "whisper routed to the Tells tab")
 gmcp.Comm.History = {
   { channel = "chat", text = "old one", ansi = "old one", timestamp = "11:02" },
   { channel = "tell", text = "old two", ansi = "old two", timestamp = "11:03" },
@@ -2775,6 +3388,21 @@ check(mdw.gameSettings[mdwui.packageName].combat.companion == false
   and uiRun("combat"):find("companion off", 1, true) ~= nil,
   "ui combat reaches the companion bar and lists it")
 uiRun("combat companion on")
+-- The four fight-feedback switches too, each with its overview row.
+do
+  local settings = mdw.gameSettings[mdwui.packageName].combat
+  for _, key in ipairs({ "hits", "pulse", "summary", "alert" }) do
+    local said = uiRun("combat " .. key .. " off")
+    check(settings[key] == false and said:find("Combat " .. key .. " off.", 1, true) ~= nil
+      and uiRun("combat"):find(key .. " off", 1, true) ~= nil
+      and (uiRun(""):gsub("<[%w_]+>", "")):find("combat " .. key .. "%s+off%s+on|off") ~= nil,
+      "ui combat " .. key .. " switches it off, and the listing and the overview say so")
+    uiRun("combat " .. key .. " on")
+    check(settings[key] == true, "ui combat " .. key .. " on brings it back")
+  end
+  check(uiRun("combat nosuch"):find("Keys: hp, ae, balance, companion, enemy, info, hits, pulse, summary, alert",
+    1, true) ~= nil, "an unknown key is answered with every key, the feedback switches included")
+end
 uiRun("prompt bar off")
 check(mdw.visibility.promptBar == false, "ui prompt bar hides the bar itself")
 uiRun("prompt bar on")
@@ -3704,6 +4332,10 @@ mdwui.state.hpTrackCss, mdwui.state.aeTrackCss = "stale", "stale"
 -- old one showed must still be written into the new one, unchanged or not.
 gmcp.Char.Vitals = { prompt2 = "carrying 4/20" }
 raiseEvent("gmcp.Char.Vitals")
+-- A hit still on screen across the rebuild: the teardown and buildUI's
+-- killAllTimers take its expiry timer, so the build has to arm it again.
+mdwui.state.combatFx = { tags = {}, self = { text = "-5", color = "#ff5f5f", at = getEpoch(),
+  expires = getEpoch() + 1 } }
 mdw.teardown()
 check(mdwui.state.hpTrackCss == nil and mdwui.state.aeTrackCss == nil,
   "MDW teardown clears the prompt-gauge memos")
@@ -3720,6 +4352,16 @@ mdw.setup()
 H.flushTimers()
 check(mdw.widgets["Combat"] ~= nil and mdw.widgets["Comm"] ~= nil,
   "widgets rebuilt after an MDW update")
+do
+  local id = mdwui.state.keyedTimers.combatFx
+  check(id ~= nil and H.timers[id] ~= nil, "the rebuild re-arms the expiry timer for a hit still on screen")
+  H.epoch = H.epoch + 2
+  local fire = H.timers[id]
+  H.timers[id] = nil
+  fire()
+  check(mdwui.state.combatFx.self == nil and mdwui.state.keyedTimers.combatFx == nil,
+    "which then clears it and stands down")
+end
 check(joined(mdw.promptBar):find("carrying 4/20", 1, true) ~= nil,
   "the rebuilt prompt bar shows the prompt again, though its text never changed")
 check(mdw.widgets["Equipment"].stackId ~= nil, "grouping restored after update")

@@ -58,6 +58,22 @@ installed even when the build was refused under an old MDW.
   anything else), the prompt bar is only rewritten when its text or its
   console changed, and the 1s ticker repaints Affects only while a duration
   counts down.
+- One-shot payloads are NOT a gmcp read. Mudlet keeps the last
+  `Char.Combat.DamageDealt` (and every other one-shot) in the table for the
+  rest of the session and merges each new one into it, so a renderer that read
+  one would repaint the session's last hit forever, and a later `Ended` still
+  shows the first one's `summary`. The fight feedback (Combat.lua) is client
+  state instead: the handler reads its payload ONCE and records an effect with
+  a `getEpoch()` expiry in `mdwui.state.combatFx` (or `lastFight`), and the
+  renderers read only that state, skipping anything past its deadline - never
+  trusting the expiry timer, which an MDW teardown kills. One keyed timer
+  (`mdwui.setKeyedTimer`) is re-armed for the earliest expiry, so the timer
+  registry holds one id however fast hits come. Which `Ended` carries the
+  summary is decided by the fight being open (`mdwui.state.fight`), not by the
+  table: after a merge the two look alike. Effects ride existing rows - a tag
+  is gauge label text, a pulse is a track restyle - because a new row id
+  changes MDW's row signature and rebuilds every row; only the ambush alert
+  adds a row, and only at the fight's start and two seconds later.
 - `gmcp.Engine.Reset` (guide 8.16) WIPES the whole `gmcp` table, as the guide
   prescribes and the web client does - the one place this package writes to
   it, and the only file `.luacheckrc` lets do so. It is shared with every other

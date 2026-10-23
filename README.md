@@ -16,7 +16,13 @@ Left dock                      Center            Right dock
 - **Character** - name, level and class, core attributes, the training and
   stat points you can spend, and the derived combat stats
 - **Combat** - HP/AE/Balance/Enemy gauges, your companion's health, status, and
-  a clickable enemy list (click to target; auto-retargets when your target dies)
+  a clickable enemy list (click to target; auto-retargets when your target dies).
+  Your damage, crits and misses show on the enemy bars for a moment, colored by
+  damage type, and your HP gauge flashes red with the damage when you are hit -
+  in the prompt bar too. After a fight the game's summary of it stays under the
+  gauges, with the Combat tab in front until you leave the room, and something
+  that attacks you before you act is named at the top for two seconds. Each of
+  the four has its own switch in the widget's menu and under `ui combat`
 - **Affects** - buffs and states with locally driven countdowns
 - **Equipment / Inventory / Keyring / Forage** - clickable item lists (look,
   use with each item's own verb, drop, remove); worn gear shows its attunement
@@ -24,7 +30,8 @@ Left dock                      Center            Right dock
   level. Equipment rows carry the slot names and sections the game sends, so a
   Weaver's four tattoo slots read Hand ink, Chest ink, Back ink and Face ink
   under a Tattoos section, and they change back when the character takes up
-  another class
+  another class. A staff shows the focus crystal set in it on a Crystal row
+  under it, worn or in the pack, and -nothing- there while the socket is empty
 - **Quests** - the quests you are tracking, plus anything turn-in-able in this
   zone, with track toggles and lazy per-quest detail
 - **Journal** - the whole `journal` command: books, documents, rumors,
@@ -89,7 +96,9 @@ ui theme [<name>|next|prev]           the UI theme (also: ui color)
 
 ui comm [<tab>|clear]                 channel tabs
 ui prompt [<key> [on|off]]            vitals worth hp ae balance enemy
-ui combat [<key> [on|off]]            hp ae balance companion enemy info
+ui combat [<key> [on|off]]            hp ae balance companion enemy info,
+                                      and the fight feedback:
+                                      hits pulse summary alert
 ui music                              what is playing, your playlist, levels
 ui music repeat|shuffle [on|off]      playlist flags
 ui music mode server|playlist         who picks the track

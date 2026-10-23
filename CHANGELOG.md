@@ -30,6 +30,17 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+### Added
+- Your hits, crits and misses show briefly on the enemy bars in `Combat` and the prompt bar's enemy gauge.
+- The HP gauges in `Combat` and the prompt bar flash red when you are hit, with the damage you took.
+- After a fight, `Combat` shows the game's summary of it and stays in front until you leave the room.
+- When something attacks you before you act, `Combat` names it for two seconds.
+- Each of the four has a switch in the `Combat` menu and under `ui combat`: `hits`, `pulse`, `summary` and `alert`.
+- `Equipment` and `Inventory` show the focus crystal set in a staff, or -nothing- for an empty socket.
+
+### Changed
+- `Comm` shows emotes in the Room tab and whispers in the Tells tab.
+
 ## 0.5.11 - 2026-10-03
 
 ### Changed

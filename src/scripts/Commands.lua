@@ -337,7 +337,8 @@ end
 ---------------------------------------------------------------------------
 
 local PROMPT_KEYS = { "vitals", "worth", "hp", "ae", "balance", "enemy" }
-local COMBAT_KEYS = { "hp", "ae", "balance", "companion", "enemy", "info" }
+local COMBAT_KEYS = { "hp", "ae", "balance", "companion", "enemy", "info",
+  "hits", "pulse", "summary", "alert" }
 -- `ui music`: the settings, then the two actions, then the levels. Each one
 -- writes through Char.Audio.Set (guide 5.16), the same silent node the widget
 -- uses, so the keyboard and the mouse cannot describe the audio differently.
@@ -1062,7 +1063,10 @@ COMMANDS = {
   { name = "combat",
     usage = "ui combat [<key> [on|off]]",
     help = "Combat widget sections: hp ae balance companion enemy info (info is the enemy "
-      .. "name list, companion your spirit beast's health).",
+      .. "name list, companion your spirit beast's health). Fight feedback, which reaches the "
+      .. "prompt bar's gauges too: hits puts your damage and misses on the enemy bars, pulse "
+      .. "flashes your HP gauge red when you are hit, summary keeps the game's summary of the "
+      .. "last fight under the gauges, and alert names whoever attacks you before you act.",
     run = function(words)
       local settings = mdwui.settings("combat", mdwui.config.combatDefaults)
       if not words[2] then
@@ -1071,8 +1075,10 @@ COMMANDS = {
       end
       local key, candidates = resolvePrefix(COMBAT_KEYS, words[2])
       if not key then
-        mdwui.say(string.format("No combat section '%s'. Keys: %s", plain(words[2]),
-          candidateText(#candidates > 0 and candidates or COMBAT_KEYS)))
+        -- The whole list when nothing matched: candidateText stops at five,
+        -- and there are ten keys, so it would hide the feedback switches.
+        mdwui.say(string.format("No combat setting '%s'. Keys: %s", plain(words[2]),
+          #candidates > 0 and candidateText(candidates) or table.concat(COMBAT_KEYS, ", ")))
         return
       end
       local value = parseOnOff(words[3], settings[key])
@@ -1651,7 +1657,9 @@ local PROMPT_HELP = { vitals = "the vitals prompt line", worth = "the worth line
   hp = "HP gauge", ae = "AE gauge", balance = "balance gauge", enemy = "target's HP gauge" }
 local COMBAT_HELP = { hp = "your HP gauge", ae = "your AE gauge", balance = "your balance gauge",
   companion = "your companion's HP gauge", enemy = "enemy HP gauges",
-  info = "the enemy-names section" }
+  info = "the enemy-names section", hits = "damage and misses on enemy bars",
+  pulse = "your HP gauge flashes when hit", summary = "the last fight's summary",
+  alert = "who attacked you, when ambushed" }
 
 local ONOFF_ROWS = {
   { cmd = "sidebar left", link = "sidebar left", opts = "on|off   (also: ui left)",

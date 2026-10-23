@@ -401,12 +401,20 @@ function deleteNamedEventHandler(user, name)
     if tbl[name] ~= nil then tbl[name] = nil end
   end
 end
+-- The delay each timer was armed with, by id: a timer re-armed for a moving
+-- deadline (the combat feedback's expiry) is checked by when it would fire.
+H.timerDelays = {}
 function tempTimer(t, fn, _repeating)
   H.nextTimerId = H.nextTimerId + 1
   H.timers[H.nextTimerId] = fn
+  H.timerDelays[H.nextTimerId] = t
   return H.nextTimerId
 end
 function killTimer(id) H.timers[id] = nil return true end
+-- Mudlet's clock in seconds with millisecond resolution. A number the suite
+-- moves by hand, so an effect's expiry can be crossed without waiting for it.
+H.epoch = 1700000000
+function getEpoch() return H.epoch end
 -- Native key items (a package's src/keys, installed by Mudlet under a folder
 -- named after the package). enableKey/disableKey act by NAME on any item,
 -- folders included - TKey::match is gated on isActive, so a disabled folder

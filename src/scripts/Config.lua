@@ -161,9 +161,9 @@ mdwui.config = {
   -- channelToTab map in gmcp-ui.js). Unlisted channels land in Global.
   commTabs = { "All", "Room", "Global", "Tells", "Group" },
   channelToTab = {
-    say = "Room", sayto = "Room", shout = "Room",
+    say = "Room", sayto = "Room", shout = "Room", emote = "Room",
     broadcast = "Global", login = "Global", logins = "Global", chat = "Global",
-    tell = "Tells", otell = "Tells",
+    tell = "Tells", otell = "Tells", whisper = "Tells",
     group = "Group",
   },
 
@@ -210,6 +210,9 @@ mdwui.config = {
     hpFill = "rgba(60,160,80,60%)",
     hpFillMid = "rgba(200,160,40,60%)",
     hpFillLow = "rgba(220,60,50,70%)",
+    -- The HP track for the moment after a hit (the health pulse, Combat.lua):
+    -- red where the track is, under the fill, so the bar still reads as health.
+    hpPulse = "rgba(220,50,50,45%)",
     -- The absorption barrier on the health pool (mdwui.hpGauge), in aether
     -- purple so what the barrier adds never reads as health. The web draws
     -- it as a translucent panel laid over the HP track
@@ -256,10 +259,23 @@ mdwui.config = {
   -- mdw.gameSettings). Values mirror the web client's promptBarSettings and
   -- combatWidgetSettings defaults; `info` is the enemy-names section and
   -- `companion` the companion's health bar, both on like the web client's.
+  -- The last four are the fight feedback, which the web client does not draw
+  -- yet: `hits` the tags on the enemy bars, `pulse` the flash on the HP
+  -- gauges, `summary` the last fight's sentence, `alert` the ambush row. They
+  -- reach the prompt bar's HP and enemy gauges too, so they live here, with
+  -- the panel that owns the fight.
   promptBarDefaults = { vitals = false, worth = true, hp = true, ae = true,
     balance = true, enemy = false },
   combatDefaults = { hp = true, ae = false, balance = false, companion = true,
-    enemy = true, info = true },
+    enemy = true, info = true, hits = true, pulse = true, summary = true, alert = true },
+
+  -- Hit tags (Combat.lua) take their colour from the hit's `damage_type`;
+  -- a type not listed here draws as physical, and a miss or a dodge in grey.
+  -- CSS colours rather than decho triplets: a tag sits inside a gauge label,
+  -- which Qt draws as rich text, as a <span>.
+  hitColors = { physical = "#ff5f5f", fire = "#ff8700", water = "#5fafff",
+    earth = "#d7af5f", air = "#afffff", elemental = "#d787ff" },
+  hitMissColor = "#b2b2b2",
 
   -- Numpad walking is the package's own native key folder (src/keys/keys.json
   -- and src/keys/<folder>/keys.json): Mudlet installs and removes it with the
@@ -286,6 +302,7 @@ mdwui.config = {
     aether  = "95,200,225",  -- AE pool
     link    = "140,190,235", -- clickable actions
     balance = "225,225,225", -- balance gauge
+    alert   = "255,95,95",   -- the Combat widget's "Attacked by" row (#ff5f5f)
 
     -- Equipment item flags [C][E][Q] (webclient.css .eq-flag-*)
     flagBracket   = "128,128,128", -- .eq-flag brackets (#808080)
@@ -393,6 +410,17 @@ mdwui.state = mdwui.state or {
   -- and the MDW console it went into - so a Vitals push whose prompt reads the
   -- same skips the rewrite, while the new console every MDW setup creates
   -- still gets it.
+  -- keyedTimers (Core, runtime): key -> the one pending timer armed under it
+  -- (mdwui.setKeyedTimer); its ids are in `timers` too, so cleanup sees them.
+  -- Combat feedback keys (Combat, all runtime, seeded lazily): fight (the
+  -- fight in progress, opened by its first combat event and closed by
+  -- Char.Combat.Ended - whether the player acted and whether anything has
+  -- hit them yet), combatFx (the effects on screen, each with the getEpoch()
+  -- moment it runs out: hit tags per enemy id, the HP gauge's own tag, the
+  -- pulse and the attack alert), lastFight (the summary sentence of the last
+  -- fight, the room it ended in, and whether the Combat tab is still held in
+  -- front for it) and summaryText / summaryConsole / summaryWrap (what the
+  -- Combat console last showed, so a repaint rewrites it only on a change).
   -- questsZone / journalZone (runtime): the zone (Room.Info.Basic.area) the
   -- Quests widget and the quest journal last drew with, so a room step
   -- repaints them only when it crosses into another zone.

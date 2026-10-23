@@ -555,6 +555,9 @@ function mdwui.buildUI()
     mdwui.renderTopBar()
   end, true)
   if tid then mdwui.addTimer(tid) end
+  -- The combat feedback's expiry timer went with killAllTimers above; a hit
+  -- tag or pulse the rebuild just painted still needs it to go away.
+  mdwui.rearmCombatFx()
 
   -- LAST, deliberately - see assertFont. Everything above is built; the only
   -- thing left is to make sure it is all drawn in the face this package ships.
@@ -595,7 +598,14 @@ local handlers = {
   ["gmcp.Char.Balance"] = function() mdwui.onBalance() end,
   ["gmcp.Char.Combat.Enemies"] = function() mdwui.onCombatEnemies() end,
   ["gmcp.Char.Combat.Status"] = function() mdwui.onCombatStatus() end,
-  ["gmcp.Char.Combat.Ended"] = function() mdwui.setInCombat(false) end,
+  -- The combat one-shots (Combat.lua's fight feedback). Ended closes the
+  -- fight as well as clearing the display.
+  ["gmcp.Char.Combat.Ended"] = function() mdwui.onCombatEnded() end,
+  ["gmcp.Char.Combat.Started"] = function() mdwui.onCombatStarted() end,
+  ["gmcp.Char.Combat.DamageDealt"] = function() mdwui.onCombatDamageDealt() end,
+  ["gmcp.Char.Combat.DamageReceived"] = function() mdwui.onCombatDamageReceived() end,
+  ["gmcp.Char.Combat.AttackMissed"] = function() mdwui.onCombatAttackMissed() end,
+  ["gmcp.Char.Combat.AttackAvoided"] = function() mdwui.onCombatAttackAvoided() end,
   ["gmcp.Char.Combat.Target"] = function()
     local target = (gmcp.Char and gmcp.Char.Combat and gmcp.Char.Combat.Target) or {}
     if target.name and target.name ~= "" then
@@ -645,7 +655,11 @@ local handlers = {
   -- are both keyed on the current zone (the web client re-renders
   -- updateQuestsPanel from its Room.Info handler). This arrives on EVERY step,
   -- so the handler repaints only what crossing into another zone changes.
-  ["gmcp.Room.Info.Basic"] = function() mdwui.onRoomInfoBasic() end,
+  -- A step out of the room a fight ended in also lets the Combat tab go.
+  ["gmcp.Room.Info.Basic"] = function()
+    mdwui.onRoomInfoBasic()
+    mdwui.onCombatRoom()
+  end,
 
   -- Music (guide 5.16). The catalog is static for the session and the
   -- settings arrive after every change, from this client or any other. The
@@ -685,6 +699,10 @@ local handlers = {
   -- to gmcp (.luacheckrc says so for this file alone).
   ["gmcp.Engine.Reset"] = function()
     gmcp = {}
+    -- The fight feedback is client state, not gmcp, so the wipe above does
+    -- not reach it: the old character's fight, its effects and its summary
+    -- go here, before the repaint below.
+    mdwui.resetCombatFx(true)
     mdwui.setInCombat(false)
   end,
 
@@ -692,6 +710,14 @@ local handlers = {
   ["sysConnectionEvent"] = function()
     mdwui.state.loginAt = os.time()
     mdwui.renderTopBar()
+  end,
+  -- A dropped connection may never send the Ended for a fight in progress, so
+  -- the fight is forgotten here, or the next one would inherit it. The
+  -- summary stays until the next login's Engine.Reset.
+  ["sysDisconnectionEvent"] = function()
+    mdwui.resetCombatFx(false)
+    mdwui.renderCombat()
+    mdwui.updatePromptGauges()
   end,
 
   -- The game's own lifecycle commands for this package (Update):

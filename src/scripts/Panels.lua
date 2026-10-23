@@ -328,6 +328,38 @@ local function slotLabel(labels, slot)
   return slot[2]
 end
 
+-- The focus crystal set in an item, or nil. Every item carries `crystal`,
+-- with an empty name when the socket is empty or the item takes none, and
+-- Mudlet merges a payload into the table it already holds, so the name is the
+-- test and never the key (guide 5.4).
+local function itemCrystal(item)
+  local crystal = type(item) == "table" and item.crystal
+  if type(crystal) == "table" and type(crystal.name) == "string" and crystal.name ~= "" then
+    return crystal
+  end
+  return nil
+end
+
+-- A staff that takes a focus crystal, set or not, and anything that holds
+-- one. Only a real boolean true is a socket, like Room.Info.Basic.shop.
+local function hasSocket(item)
+  return type(item) == "table" and (item.socket == true or itemCrystal(item) ~= nil)
+end
+
+-- A crystal row is a link like every occupied row: the tooltip names the
+-- crystal, the staff it is set in and its badges, and the menu's one action
+-- looks at the staff, since the crystal is not an item of its own and the
+-- staff's look shows it in full - the link the equipment command puts on it.
+local function crystalLink(co, dechoText, crystal, staff)
+  local lines = { crystal.name, "Set in " .. (staff.name or "?") }
+  for _, d in ipairs(mdwui.tbl(crystal.details)) do
+    lines[#lines + 1] = mdwui.titleCase(d)
+  end
+  mdwui.menuLink(co, dechoText, crystal.name, {
+    { label = "Look", command = "look " .. (staff.id or "") },
+  }, table.concat(lines, "\n"))
+end
+
 -- The sections this paint draws. The payload's `sections` names the header
 -- each slot sits under - a Weaver's four tattoo slots share "Tattoos", which
 -- takes the rings out of Jewelry - so the slots are walked in wornSections
@@ -460,6 +492,33 @@ function mdwui.renderEquipment()
         co:decho(label .. attCol .. lvlCol .. string.format("<%s>%s", C.faint, empty))
       end
       co:decho("\n")
+
+      -- A staff's focus crystal on a Crystal: row under it, in the same
+      -- columns, the way the equipment command shows it (guide 5.4). "Crystal:"
+      -- fits inside the 9-column floor, so it never widens the label column.
+      -- A set crystal always prints its share: on the wielded staff of anyone
+      -- who is not a Channeler it is 0, since only a Channeler draws on it,
+      -- and the 0% in the bottom band is what tells them. An empty socket
+      -- reads -nothing- like an empty slot.
+      if item and item.name and item.name ~= "" and item.name ~= "disabled" and hasSocket(item) then
+        local crystalLabel = string.format("<%s>%sCrystal: ", C.charGold,
+          string.rep(" ", labelW - #"Crystal:"))
+        local crystal = itemCrystal(item)
+        if crystal then
+          local cAtt = tonumber(crystal.attunement) or 100
+          local cLvl = tonumber(crystal.item_level) or 0
+          local cLvlCol = "      "
+          if cLvl > 0 then
+            cLvlCol = string.format("<%s>%4s  ", C.charLabel, "(" .. cLvl .. ")")
+          end
+          crystalLink(co, crystalLabel .. string.format("<%s>%3d%%  ", attColor(cAtt), cAtt)
+            .. cLvlCol .. eqFlags(crystal.details) .. string.format("<%s>%s", C.itemTeal, crystal.name),
+            crystal, item)
+        else
+          co:decho(crystalLabel .. "            " .. string.format("<%s>-nothing-", C.faint))
+        end
+        co:decho("\n")
+      end
     end
   end
 end
@@ -521,6 +580,25 @@ local function renderItemList(co, items, isForage)
       count and string.format(" <%s>(%d)", C.charHeader, count) or ""),
       item.name or "item", actions, mdwui.itemTooltip(item, extra))
     co:decho("\n")
+
+    -- A staff names its focus crystal on a line of its own under its name,
+    -- as the inventory command does (guide 5.5), and an empty socket reads
+    -- -nothing-. The share the bond channels shows only while it is short of
+    -- full. A loose crystal is an item of its own with an empty command, so
+    -- the rule above already offers it no verb.
+    if hasSocket(item) then
+      local lead = string.format("     <%s>Crystal: ", C.charGold)
+      local crystal = itemCrystal(item)
+      if crystal then
+        local att = tonumber(crystal.attunement) or 100
+        crystalLink(co, lead .. string.format("<%s>%s", C.itemTeal, crystal.name)
+          .. (att < 100 and string.format(" <%s>(%d%%)", attColor(att), att) or ""),
+          crystal, item)
+      else
+        co:decho(lead .. string.format("<%s>-nothing-", C.faint))
+      end
+      co:decho("\n")
+    end
   end
 end
 
