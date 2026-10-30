@@ -30,6 +30,8 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+## 0.6.1 - 2026-10-30
+
 ### Added
 - `Sound` menu: Play, Stop, Prev and Next sit on one row under the volume slider.
 - `ui music play` and `ui music prev` are new, and `ui music repeat` takes off, all or one.
