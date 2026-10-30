@@ -339,10 +339,12 @@ end
 local PROMPT_KEYS = { "vitals", "worth", "hp", "ae", "balance", "enemy" }
 local COMBAT_KEYS = { "hp", "ae", "balance", "companion", "enemy", "info",
   "hits", "pulse", "summary", "alert" }
--- `ui music`: the settings, then the two actions, then the levels. Each one
--- writes through Char.Audio.Set (guide 5.16), the same silent node the widget
--- uses, so the keyboard and the mouse cannot describe the audio differently.
-local MUSIC_KEYS = { "repeat", "shuffle", "mode", "mute", "next", "stop", "volume", "clear" }
+-- `ui music`: the settings, then the Sound menu's transport, then the levels.
+-- Each one writes through Char.Audio.Set (guide 5.16), the same silent node
+-- the menu uses, so the keyboard and the mouse cannot describe the audio
+-- differently.
+local MUSIC_KEYS = { "repeat", "shuffle", "mode", "mute", "play", "stop", "prev", "next",
+  "volume", "clear" }
 local MUSIC_MODES = { "server", "playlist" }
 local JOURNAL_CATEGORIES = { "books", "documents", "quests", "rumors", "observations", "notes" }
 
@@ -1091,11 +1093,13 @@ COMMANDS = {
     end },
 
   { name = "music", aliases = { "audio" },
-    usage = "ui music [repeat|shuffle|mute [on|off]|mode server|playlist|next|stop|clear"
-      .. "|volume <name> <0-100>]",
+    usage = "ui music [play|stop|prev|next|repeat [off|all|one]|shuffle|mute [on|off]"
+      .. "|mode server|playlist|clear|volume <name> <0-100>]",
     help = "The music: what is playing, the playlist, repeat and shuffle, who picks the track, "
-      .. "mute, and the five levels. `clear` empties the playlist and hands the choosing back "
-      .. "to the game. Volume names: music combat movement environment other.",
+      .. "mute, and the five levels. `play` resumes what `stop` silenced, `prev` and `next` "
+      .. "step through the tracks. `repeat` is off, all or one; bare, it steps to the next. "
+      .. "`clear` empties the playlist and changes nothing else. "
+      .. "Volume names: music combat movement environment other.",
     run = function(words)
       local audio = mdwui.tbl(mdwui.tbl(gmcp and gmcp.Char).Audio)
       -- Every level the game keeps, the music one first. Read here rather
@@ -1109,11 +1113,17 @@ COMMANDS = {
           mdwui.say("Your audio settings have not arrived from the server yet.")
           return
         end
-        local playing = mdwui.musicTrack(audio.track)
+        -- `playing`, not `track`: the stored pick is silent in server mode,
+        -- where the radio or the room's music plays (guide 5.16).
+        local playing = (type(audio.playing) == "string" and audio.playing ~= "")
+          and audio.playing or nil
+        local now = mdwui.musicTrack(playing)
         mdwui.say(string.format("Music: %s mode, %s.", plain(audio.mode or "server"),
-          playing and ("playing " .. plain(playing.title or playing.id)) or "nothing playing"))
+          playing and ("playing " .. plain((now and now.title) or playing))
+            or "nothing playing"))
+        local rep = mdwui.musicRepeat()
         line(string.format("  <%s>repeat %s  <%s>shuffle %s",
-          audio["repeat"] and P.good or P.bad, audio["repeat"] and "on" or "off",
+          (rep ~= "off") and P.good or P.bad, rep,
           audio.shuffle and P.good or P.bad, audio.shuffle and "on" or "off"))
         local titles = {}
         for _, id in ipairs(mdwui.tbl(audio.playlist)) do
@@ -1139,6 +1149,17 @@ COMMANDS = {
         return
       end
 
+      -- The Sound menu's transport row, word for word.
+      if key == "play" then
+        mdwui.audioSet({ play = true })
+        mdwui.say("Resuming the music.")
+        return
+      end
+      if key == "prev" then
+        mdwui.audioSet({ prev = true })
+        mdwui.say("Back to the previous track.")
+        return
+      end
       if key == "next" then
         mdwui.audioSet({ next = true })
         mdwui.say("Skipping to the next track.")
@@ -1157,11 +1178,13 @@ COMMANDS = {
         mdwui.say(string.format("Game audio %s.", value and "muted" or "unmuted"))
         return
       end
-      -- One body, so the server never sees an emptied list still in playlist
-      -- mode - the same write the Sound menu's own row makes.
+      -- The list and nothing else, like every playlist write (guide 5.16): the
+      -- mode, the pick and the track playing stay. Who picks the music is
+      -- `ui music mode server`, the menu's "Let the game pick the music"; this
+      -- is the menu's Clear playlist row.
       if key == "clear" then
-        mdwui.audioSet({ playlist = {}, mode = "server" })
-        mdwui.say("Playlist cleared; the game picks the music again.")
+        mdwui.audioSet({ playlist = {} })
+        mdwui.say("Playlist emptied.")
         return
       end
       if key == "stop" then
@@ -1169,14 +1192,34 @@ COMMANDS = {
         mdwui.say("Music stopped.")
         return
       end
-      if key == "repeat" or key == "shuffle" then
-        local value = parseOnOff(words[3], audio[key])
+      if key == "repeat" then
+        -- Bare steps to the next word, as a click on the menu's Repeat does.
+        if not words[3] then
+          mdwui.say(string.format("Music repeat %s.", mdwui.cycleMusicRepeat()))
+          return
+        end
+        -- The old flag's on/off words still land, `on` as the whole playlist
+        -- it used to mean - checked first, or `on` resolves to `one` by prefix.
+        local word = tostring(words[3]):lower()
+        local mode = (ON_WORDS[word] and "all") or (OFF_WORDS[word] and "off")
+          or resolvePrefix(mdwui.musicRepeatModes, word)
+        if not mode then
+          mdwui.say(string.format("No repeat mode '%s'. Try: %s", plain(words[3]),
+            candidateText(mdwui.musicRepeatModes)))
+          return
+        end
+        mdwui.audioSet({ ["repeat"] = mode })
+        mdwui.say(string.format("Music repeat %s.", mode))
+        return
+      end
+      if key == "shuffle" then
+        local value = parseOnOff(words[3], audio.shuffle)
         if value == nil then
           mdwui.say("Say on or off, not '" .. plain(words[3]) .. "'.")
           return
         end
-        mdwui.audioSet({ [key] = value })
-        mdwui.say(string.format("Music %s %s.", key, value and "on" or "off"))
+        mdwui.audioSet({ shuffle = value })
+        mdwui.say(string.format("Music shuffle %s.", value and "on" or "off"))
         return
       end
       if key == "mode" then
@@ -1771,7 +1814,7 @@ local OVERVIEW = {
         local audio = mdwui.tbl(mdwui.tbl(gmcp and gmcp.Char).Audio)
         return (audio.mode and audio.mode ~= "") and tostring(audio.mode) or "-"
       end,
-      opts = "repeat|shuffle|mute|mode|next|stop|clear|volume <name> <0-100>" },
+      opts = "play|stop|prev|next|repeat|shuffle|mute|mode|clear|volume <name> <0-100>" },
     -- The value is the one figure the command exists to report, from whatever
     -- the last answer held; "-" until something has been asked for.
     { cmd = "connection", link = "connection",

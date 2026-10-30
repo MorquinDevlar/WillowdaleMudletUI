@@ -30,6 +30,16 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+### Added
+- `Sound` menu: Play, Stop, Prev and Next sit on one row under the volume slider.
+- `ui music play` and `ui music prev` are new, and `ui music repeat` takes off, all or one.
+
+### Changed
+- Repeat is off, all or one, stepped by a click in the `Sound` menu, and no longer shows ticked while off.
+- The `Sound` menu ticks the row of whoever picks the music, "Play playlist" or "Let the game pick the music".
+- "Let the game pick the music" keeps your playlist; a new `Clear playlist` row and `ui music clear` empty it.
+- The "(playing)" mark and `ui music` name the track you actually hear, in server mode too.
+
 ## 0.6.0 - 2026-10-23
 
 ### Added

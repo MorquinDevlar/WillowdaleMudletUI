@@ -40,12 +40,13 @@ Left dock                      Center            Right dock
 - **Communications** - channel tabs (All / Room / Global / Tells / Group) with
   server-side history on load
 Sound is not a widget but a **Sound** menu in the header bar, beside Font Size
-and Theme: a volume slider with Mute next to it, a row that stops the music
-outright, Repeat and Shuffle, the world's whole track list (click a title to
-play it, tick the box beside it to put it in your playlist), and rows to play
-the playlist or clear it and hand the music back to the game. The button
-reads "Sound (Muted)" while muted. The four sound-effect levels stay on
-`ui music volume`.
+and Theme: a volume slider with Mute next to it, Play, Stop, Prev and Next,
+Repeat (click to step through off, all and one) and Shuffle, the world's whole
+track list (click a title to play it, tick the box beside it to put it in your
+playlist), rows to play the playlist or let the game pick the music, the one in
+force ticked, and a row that empties the playlist and leaves the rest alone.
+The button reads "Sound (Muted)" while muted. The four sound-effect levels stay
+on `ui music volume`.
 
 - **Connection Stats** - what this session costs on the wire: transport,
   compression, the bytes sent against the bytes that reached the socket, and
@@ -100,11 +101,12 @@ ui combat [<key> [on|off]]            hp ae balance companion enemy info,
                                       and the fight feedback:
                                       hits pulse summary alert
 ui music                              what is playing, your playlist, levels
-ui music repeat|shuffle [on|off]      playlist flags
+ui music play|stop|prev|next          resume, stop, or step through the tracks
+ui music repeat [off|all|one]         repeat (bare: step to the next)
+ui music shuffle [on|off]             shuffle
 ui music mode server|playlist         who picks the track
 ui music mute [on|off]                silence the music and sound effects
-ui music next|stop                    skip a track, or stop the music
-ui music clear                        empty the playlist, game picks again
+ui music clear                        empty the playlist
 ui music volume <name> <0-100>        music combat movement environment other
 ui connection                         what this session costs on the wire
 

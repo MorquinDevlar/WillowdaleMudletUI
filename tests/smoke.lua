@@ -2152,15 +2152,13 @@ end
 -- 5b. Music (guide 5.16): the catalog and the settings are two packages, and
 -- the Sound HEADER MENU is a pure read of both - its `items` is a function,
 -- so every open re-reads them. It is the web client's site-nav sound menu
--- (webclient.html's `.sound-menu`): slider, Mute, divider, catalog,
--- Repeat/Shuffle, plus a Stop row the web has no equivalent of. It writes
--- ONLY through the silent Char.Audio.Set
--- node - a slider drag or a box tick must never put a `music` command in the
--- player's main window.
+-- (webclient.html's `.sound-menu`): slider, Mute, the transport (Play, Stop,
+-- Prev, Next), divider, Repeat/Shuffle, catalog, who picks the music. It
+-- writes ONLY through the silent Char.Audio.Set node - a slider drag or a box
+-- tick must never put a `music` command in the player's main window.
 --
--- The catalog appears TWICE on purpose: a web track row has two controls
--- (playlist checkbox, title plays) and an MDW menu row has one click, so
--- there is a Playlist section and a Play now section.
+-- A track row carries the web's two controls on ONE row: the box adds to the
+-- playlist (MDW `onCheck`), the title plays.
 --
 -- Wrapped in a do block for the same reason the sections below it are not:
 -- Lua 5.1 allows 200 locals per chunk and this suite is one chunk, so a
@@ -2227,22 +2225,24 @@ check(mdwui.widgetSynonyms.music == nil and mdwui.widgetSynonyms.playlist == nil
 local heldCatalog = gmcp.Game.Music
 gmcp.Game.Music = nil
 check(row("No music has arrived yet") ~= nil and #menuRows() == 4,
-  "with no catalog the menu is the volume row, Stop, a rule and a line saying why")
--- Stop lives above the divider for this reason: the login intro plays before
--- either package has landed, and stopping it must not wait for a catalog.
-check(row("Stop the music") ~= nil,
-  "and Stop is there before the catalog is - it needs neither payload")
+  "with no catalog the menu is the volume row, the transport, a rule and a line saying why")
+-- The transport lives above the divider for this reason: the login intro
+-- plays before either package has landed, and stopping it must not wait for
+-- a catalog.
+check(part("Play") and part("Stop") and part("Prev") and part("Next")
+  and part("Stop").onClick ~= nil,
+  "and the transport is there before the catalog is - it needs neither payload")
 gmcp.Game.Music = heldCatalog
 raiseEvent("gmcp.Game.Music")
 -- Char.Audio - this character's own settings, pushed after every change -
 -- lands a moment after the catalog here on purpose: a menu opened before
 -- either must show something rather than error.
 check(table.concat(labels(), "|")
-  == "Volume + [slider] + Mute|Stop the music|---|Repeat + Shuffle"
-    .. "|Click a title to play. Tick a box for the playlist."
+  == "Volume + [slider] + Mute|Play + Stop + Prev + Next|---|Repeat: off + Shuffle"
+    .. "|Click a title to play it. Tick a box for the playlist."
     .. "|Air|Ballad|Legend|---|Play playlist"
-    .. "|Clear playlist and let game control music",
-  "the card reads volume, Stop, the two flags, the catalog once, then the playlist ends")
+    .. "|Let the game pick the music|Clear playlist",
+  "the card reads volume, the transport, the two flags, the catalog once, who picks, then clear")
 -- Before the first push there is no stored playlist and no stored flag to
 -- build a write from, so the boxes DRAW but do not click (the web swallows
 -- that click too). Playing a track needs neither, so it stays live.
@@ -2251,20 +2251,49 @@ check(row("Air").keepOpen == true,
 check(row("Air").checked() == false and row("Air").onCheck == nil
   and row("Air").onClick ~= nil,
   "before Char.Audio the playlist box draws but does not act - the title still plays")
-check(part("Repeat").onCheck == nil, "nor do Repeat and Shuffle")
+check(part("Repeat: off").onClick == nil and part("Shuffle").onCheck == nil,
+  "nor do Repeat and Shuffle")
+check(row("Play playlist").checked == nil and row("Let the game pick the music").checked == nil,
+  "and the mode rows draw no box yet - nobody knows which mode is in force")
+-- An empty list is built from nothing the server sent, so Clear needs no
+-- push to act on, and it is never a box: it is no third choice of mode.
+check(row("Clear playlist").onClick ~= nil and row("Clear playlist").checked == nil,
+  "Clear playlist acts before Char.Audio, and draws no box")
 
 local gmcpBeforeAudio = #H.gmcpSent
 gmcp.Char.Audio = {
-  mode = "playlist", music_volume = 75, track = "air",
-  playlist = { "air", "ballad" }, ["repeat"] = false, shuffle = false,
+  mode = "playlist", music_volume = 75, track = "air", playing = "air",
+  playlist = { "air", "ballad" }, ["repeat"] = "off", shuffle = false,
   volumes = { combat = 75, movement = 60, environment = 75, other = 75 },
-  sound = true,
+  sound = true, radio = "",
 }
 raiseEvent("gmcp.Char.Audio")
 check(#H.gmcpSent == gmcpBeforeAudio, "a push on its own writes nothing")
 check(row("Air  (playing)").checked() == true and row("Legend").checked() == false,
   "the box ticks for what the server says is in the playlist")
 check(row("Air  (playing)") ~= nil, "and the label marks the track that is playing")
+-- `track` is the stored pick and `playing` what the player hears (guide
+-- 5.16). In server mode the two part: the pick waits for playlist mode while
+-- the radio plays, and the mark has to follow the radio.
+do
+  local audio = gmcp.Char.Audio
+  audio.mode, audio.playing, audio.radio = "server", "legend", "legend"
+  raiseEvent("gmcp.Char.Audio")
+  check(row("Legend  (playing)") ~= nil and row("Air") ~= nil,
+    "the mark follows `playing`, not the stored pick")
+  audio.playing = ""
+  raiseEvent("gmcp.Char.Audio")
+  check(row("Air") ~= nil and row("Legend") ~= nil and row("Ballad") ~= nil,
+    "and an empty `playing` marks nothing, whatever the pick says")
+  audio.mode, audio.playing, audio.radio = "playlist", "air", ""
+  raiseEvent("gmcp.Char.Audio")
+end
+-- The bodies go out in the server's own field order (guide 5.16), so one
+-- request reads the way it runs: play and prev sit between track and next.
+check(mdwui.audioJson({ next = true, prev = true, play = true, track = "",
+    ["repeat"] = "one", mode = "playlist" })
+  == '{"mode":"playlist","repeat":"one","track":"","play":true,"prev":true,"next":true}',
+  "audioJson writes repeat as a word and play, prev, next after track, in that order")
 
 -- ONE row, TWO targets - the whole point of onCheck. The playlist write
 -- replaces the list whole, so a removal keeps the order of what is left and
@@ -2287,33 +2316,73 @@ check(lastGmcp():find('"track":"legend"', 1, true) ~= nil,
 
 -- Repeat and Shuffle share ONE row above the list: they describe how the
 -- songs below are played, so they lead rather than trail them.
-part("Repeat").onCheck()
-check(lastGmcp():find('"repeat":true', 1, true) ~= nil, "Repeat writes the flag")
+-- Repeat has three states, so it is a word a click steps round rather than a
+-- box: off -> all -> one -> off, each step built from what the server says
+-- is stored.
+part("Repeat: off").onClick()
+check(lastGmcp() == 'Char.Audio.Set {"repeat":"all"}', "Repeat steps from off to all")
+gmcp.Char.Audio["repeat"] = "all"
+raiseEvent("gmcp.Char.Audio")
+part("Repeat: all").onClick()
+check(lastGmcp() == 'Char.Audio.Set {"repeat":"one"}', "then from all to one")
+gmcp.Char.Audio["repeat"] = "one"
+raiseEvent("gmcp.Char.Audio")
+part("Repeat: one").onClick()
+check(lastGmcp() == 'Char.Audio.Set {"repeat":"off"}', "and from one back round to off")
+-- The flag the word replaced: `true` was the whole playlist.
+gmcp.Char.Audio["repeat"] = true
+raiseEvent("gmcp.Char.Audio")
+check(part("Repeat: all") ~= nil, "a bool from an older server reads as the word it meant")
+gmcp.Char.Audio["repeat"] = "off"
+raiseEvent("gmcp.Char.Audio")
 part("Shuffle").onCheck()
-check(lastGmcp():find('"shuffle":true', 1, true) ~= nil, "and Shuffle its own")
+check(lastGmcp():find('"shuffle":true', 1, true) ~= nil, "and Shuffle writes its own")
 
--- Mute silences the sound effects with the music and leaves the track
--- playing underneath; Stop is the other one. An empty track stops it and
--- hands the choosing back to the world (guide 5.16) - no mode field of its
--- own, because the server does that half.
+-- The transport. Mute silences the sound effects with the music and leaves
+-- the track playing underneath; Stop is the music alone. An empty track stops
+-- it and keeps the mode and the pick (guide 5.16), which Play resumes.
 local mutedBeforeStop = mdwui.soundMuted()
-row("Stop the music").onClick()
+part("Stop").onClick()
 check(lastGmcp() == 'Char.Audio.Set {"track":""}',
   "Stop empties the track, the same write ui music stop makes")
-check(row("Stop the music").keepOpen == true,
-  "and leaves the card open, like every other control on it")
 check(mdwui.soundMuted() == mutedBeforeStop,
   "stopping is not muting - it leaves the client-side switch alone")
+part("Play").onClick()
+check(lastGmcp() == 'Char.Audio.Set {"play":true}', "Play resumes")
+part("Prev").onClick()
+check(lastGmcp() == 'Char.Audio.Set {"prev":true}', "Prev steps back a track")
+part("Next").onClick()
+check(lastGmcp() == 'Char.Audio.Set {"next":true}', "and Next on to the next one")
 
--- The two ends of the playlist, at the foot of the card.
+-- Who picks the music, at the foot of the card. The row in force is ticked,
+-- the pair reading as a radio button: the list's own ticks and the
+-- "(playing)" mark look the same in either mode, so without this a player in
+-- server mode sees a ticked playlist that is not what plays.
+check(row("Play playlist").checked() == true
+  and row("Let the game pick the music").checked() == false,
+  "in playlist mode the Play playlist row is the ticked one")
+gmcp.Char.Audio.mode = "server"
+raiseEvent("gmcp.Char.Audio")
+check(row("Play playlist").checked() == false
+  and row("Let the game pick the music").checked() == true,
+  "and in server mode the tick moves to the game's row")
+check(row("Let the game pick the music").onCheck == nil,
+  "with no onCheck, so the box is part of the one row rather than a second target")
+gmcp.Char.Audio.mode = "playlist"
+raiseEvent("gmcp.Char.Audio")
 row("Play playlist").onClick()
 check(lastGmcp() == 'Char.Audio.Set {"mode":"playlist"}',
   "Play playlist hands the choosing to the list")
-row("Clear playlist and let game control music").onClick()
--- Field order is AUDIO_FIELDS', not the order the call listed them: one body,
--- so the server never sees a cleared list under playlist mode.
-check(lastGmcp() == 'Char.Audio.Set {"mode":"server","playlist":[]}',
-  "and clearing it hands the choosing back to the game, in one write")
+row("Let the game pick the music").onClick()
+-- The mode alone: handing the music to the game is not a reason to lose the
+-- playlist, and the Clear playlist row is there for that.
+check(lastGmcp() == 'Char.Audio.Set {"mode":"server"}',
+  "and letting the game pick writes only the mode, leaving the playlist alone")
+-- And the other way round: Clear empties the list and leaves the mode alone
+-- (guide 5.16), the same write `ui music clear` makes.
+row("Clear playlist").onClick()
+check(lastGmcp() == 'Char.Audio.Set {"playlist":[]}' and row("Clear playlist").keepOpen == true,
+  "Clear playlist writes only the emptied list and leaves the menu open")
 gmcp.Char.Audio.playlist = { "air", "ballad", "legend" }
 gmcp.Char.Audio.mode = "playlist"
 raiseEvent("gmcp.Char.Audio")
@@ -2354,6 +2423,44 @@ if mdw.addHeaderMenu then
   check(drawn(balladRow):find("[x] ", 1, true) ~= nil and mdw.menus["gameMenu_sound"]
     and H.labels[balladRow] == labelBefore,
     "and a Char.Audio push refreshes it in place, without closing or rebuilding it")
+
+  -- The transport and Repeat as MDW draws them: every part is a label of its
+  -- own with its own click, and a click leaves the card where it is.
+  local function segmentName(text)
+    for n = 1, 16 do
+      for p = 1, 4 do
+        local name = "MDW_GameMenu_sound_Item" .. n .. "_P" .. p
+        if H.labels[name] and drawn(name):find(text, 1, true) then return name end
+      end
+    end
+  end
+  local function click(name)
+    local cb = name and H.callbacks[name]
+    if cb and cb.click then cb.click() end
+  end
+  local stopSeg = segmentName("Stop")
+  click(stopSeg)
+  check(stopSeg ~= nil and lastGmcp() == 'Char.Audio.Set {"track":""}'
+    and mdw.menus["gameMenu_sound"],
+    "a click on the drawn Stop part writes its own body and leaves the card open")
+  -- MDW keeps a part's first click closure across in-place repaints, so a
+  -- Repeat that stepped from the table the card opened with would write `all`
+  -- twice. The push is a fresh table, so sharing one cannot pass this.
+  local repeatSeg = segmentName("Repeat: off")
+  click(repeatSeg)
+  check(repeatSeg ~= nil and lastGmcp() == 'Char.Audio.Set {"repeat":"all"}',
+    "the drawn Repeat part steps too")
+  local pushed = {}
+  for k, v in pairs(gmcp.Char.Audio) do pushed[k] = v end
+  pushed["repeat"] = "all"
+  gmcp.Char.Audio = pushed
+  raiseEvent("gmcp.Char.Audio")
+  check(drawn(repeatSeg):find("Repeat: all", 1, true) ~= nil,
+    "its word follows the push in place")
+  click(repeatSeg)
+  check(lastGmcp() == 'Char.Audio.Set {"repeat":"one"}',
+    "and the next click steps from what the push said, not from what the card opened with")
+  gmcp.Char.Audio["repeat"] = "off"
   mdw.closeAllMenus()
   gmcp.Char.Audio.playlist = { "air", "ballad", "legend" }
   raiseEvent("gmcp.Char.Audio")
@@ -3421,8 +3528,36 @@ check(musicState:find("Music: playlist mode, playing Air.", 1, true) ~= nil
   and musicState:find("Playlist Air, Ballad", 1, true) ~= nil
   and musicState:find("music 75  combat 75  movement 60", 1, true) ~= nil,
   "bare ui music reports the mode, the track, the flags, the playlist and the levels")
+-- What plays is `playing`, not the stored pick: in server mode the pick is
+-- silent and the radio plays (guide 5.16).
+do
+  local audio = gmcp.Char.Audio
+  audio.mode, audio.playing, audio["repeat"] = "server", "ballad", "one"
+  local said = (uiRun("music"):gsub("<[%w_]+>", ""))
+  check(said:find("Music: server mode, playing Ballad.", 1, true) ~= nil
+    and said:find("repeat one  shuffle off", 1, true) ~= nil,
+    "ui music names what is playing from `playing`, with the mode and the repeat word")
+  audio.playing = ""
+  check((uiRun("music"):gsub("<[%w_]+>", "")):find("Music: server mode, nothing playing.",
+    1, true) ~= nil, "and an empty `playing` is nothing playing, whatever the pick says")
+  audio.mode, audio.playing, audio["repeat"] = "playlist", "air", "off"
+end
+uiRun("music repeat one")
+check(lastGmcp() == 'Char.Audio.Set {"repeat":"one"}', "ui music repeat one writes the word")
+uiRun("music repeat a")
+check(lastGmcp() == 'Char.Audio.Set {"repeat":"all"}', "and the words resolve by prefix")
 uiRun("music repeat on")
-check(lastGmcp() == 'Char.Audio.Set {"repeat":true}', "ui music repeat writes the flag")
+check(lastGmcp() == 'Char.Audio.Set {"repeat":"all"}',
+  "the old flag's `on` is the whole playlist it meant, not `one` by prefix")
+uiRun("music repeat off")
+check(lastGmcp() == 'Char.Audio.Set {"repeat":"off"}', "and `off` is off")
+uiRun("music repeat")
+check(lastGmcp() == 'Char.Audio.Set {"repeat":"all"}',
+  "a bare ui music repeat steps from the stored word, as the menu's click does")
+uiRun("music play")
+check(lastGmcp() == 'Char.Audio.Set {"play":true}', "ui music play resumes")
+uiRun("music prev")
+check(lastGmcp() == 'Char.Audio.Set {"prev":true}', "ui music prev steps back a track")
 uiRun("music shuffle")
 check(lastGmcp() == 'Char.Audio.Set {"shuffle":true}',
   "a missing on/off toggles what Char.Audio says is stored")
@@ -3469,10 +3604,11 @@ check(uiRun("music mute on"):find("muted", 1, true) ~= nil
 check(uiRun("music mute"):find("unmuted", 1, true) ~= nil
   and H.config.muteMediaGame == false,
   "and a bare ui music mute toggles what is stored, like the other flags")
--- The Sound menu's other new row, so the keyboard can reach it too.
-uiRun("music clear")
-check(lastGmcp() == 'Char.Audio.Set {"mode":"server","playlist":[]}',
-  "ui music clear empties the playlist and hands the choosing back, in one write")
+-- The Sound menu's Clear playlist row, typed: the list and nothing else, so
+-- who picks the music stays with `ui music mode`.
+check(uiRun("music clear"):find("Playlist emptied.", 1, true) ~= nil
+  and lastGmcp() == 'Char.Audio.Set {"playlist":[]}',
+  "ui music clear empties the playlist and leaves the mode alone")
 uiRun("music volume music 20")
 check(lastGmcp() == 'Char.Audio.Set {"music_volume":20}', "the music level has its own field")
 uiRun("mus vol c 40")
@@ -3485,7 +3621,13 @@ check(uiRun("music wibble"):find("No music setting", 1, true) ~= nil,
   "an unknown music setting is named")
 check(uiRun("music s"):find("shuffle, stop", 1, true) ~= nil,
   "an ambiguous one lists the candidates instead of guessing")
-check(uiRun("music repeat maybe"):find("Say on or off", 1, true) ~= nil,
+check(uiRun("music p"):find("play, prev", 1, true) ~= nil,
+  "play and prev share a first letter, so `p` alone asks")
+check(uiRun("music repeat maybe"):find("No repeat mode 'maybe'. Try: off, all, one", 1, true)
+  ~= nil, "repeat takes off, all or one")
+check(uiRun("music repeat o"):find("No repeat mode", 1, true) ~= nil,
+  "and `o`, which could be off or one, is not guessed")
+check(uiRun("music shuffle maybe"):find("Say on or off", 1, true) ~= nil,
   "a flag needs on or off")
 check(uiRun("music mode wibble"):find("No music mode", 1, true) ~= nil,
   "an unknown mode is refused")
@@ -3498,10 +3640,10 @@ check(uiRun("music volume music 400"):find("level from 0 to 100", 1, true) ~= ni
   "and a level outside 0-100 is refused")
 check(#H.gmcpSent == gmcpBeforeBadMusic, "none of that wrote anything")
 check(#H.sent == sentBeforeMusicUi, "and ui music never reaches the command line")
-check((uiRun(""):gsub("<[%w_]+>", "")):find("music%s+playlist%s+repeat|shuffle") ~= nil,
-  "the overview carries a music row reading the live mode")
-check(uiRun("help music"):find("ui music [repeat|shuffle", 1, true) ~= nil,
-  "ui help music prints its usage")
+check((uiRun(""):gsub("<[%w_]+>", "")):find("music%s+playlist%s+play|stop|prev|next|repeat")
+  ~= nil, "the overview carries a music row reading the live mode")
+check(uiRun("help music"):find("ui music [play|stop|prev|next|repeat [off|all|one]", 1, true)
+  ~= nil, "ui help music prints its usage")
 end
 
 -- Quests and journal: the in-widget navigation the chevrons and crumbs do.
