@@ -30,6 +30,8 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+## 0.6.2 - 2026-12-07
+
 ### Changed
 
 - The update offer's install link reads "Click here to install now" and is underlined.
