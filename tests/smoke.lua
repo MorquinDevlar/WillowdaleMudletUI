@@ -3945,8 +3945,8 @@ local injected = feed(FEED:gsub("A bug", "<b>bold<r> and <green>green"))
 check(injected:find("bold", 1, true) ~= nil and injected:find("<b>", 1, true) == nil
   and injected:find("<r>", 1, true) == nil and injected:find("green>green", 1, true) ~= nil,
   "colour markup in the changelog is stripped, not obeyed")
-local installLink = uiLink("[Install update now]")
-check(installLink ~= nil, "the offer ends in a clickable install line")
+local installLink = uiLink("<u>Click here to install now</u>")
+check(installLink ~= nil, "the offer ends in a clickable, underlined install line")
 
 -- The offer arrives unasked, between a room description and whatever the
 -- player types next, so it needs room around it or it reads as part of one or
@@ -3960,7 +3960,7 @@ check(plainOffer:find("A new " .. mdwui.packageName .. " is ready to install", 1
 check(plainOffer:sub(1, 1) == "\n", "with a blank line above it")
 check(plainOffer:find("\n\n[ UI - " .. mdwui.packageName, 1, true) ~= nil,
   "another between the headline and the version line")
-check(plainOffer:find("\n\n[Install update now]", 1, true) ~= nil,
+check(plainOffer:find("\n\nClick here to install now", 1, true) ~= nil,
   "another between the notes and the call to action")
 check(plainOffer:sub(-2) == "\n\n", "and one below the whole block")
 -- The headline is the one line here that has to catch an eye already reading
@@ -4028,7 +4028,7 @@ check(feed(SAME_FEED):find("You are on the latest version (" .. mdwui.version ..
 -- server keeps one copy at one path - so a feed cannot point the installer
 -- anywhere, and the version it named cannot disagree with what arrives.
 feed(FEED)
-uiLink("[Install update now]").cb()
+uiLink("Click here to install now").cb()
 local assetUrl = H.downloads[#H.downloads].url
 check(assetUrl == mdwui.packageUrl,
   "the install link downloads the package the server hosts, at its fixed path")

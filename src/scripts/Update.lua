@@ -198,8 +198,11 @@ local function noteLines(list, headings)
       out[#out + 1] = string.format("  <%s>%s%s", P.head, plain(release.version),
         release.date and string.format(" <%s>- %s", P.dim, plain(release.date)) or "")
     end
+    -- Two spaces in the offer; under a version heading, one step further in
+    -- than the heading itself, so the listing keeps its hierarchy.
+    local indent = headings and "    " or "  "
     for _, note in ipairs(release.notes) do
-      out[#out + 1] = string.format("      <%s>- %s", P.text, plain(note))
+      out[#out + 1] = string.format("%s<%s>- %s", indent, P.text, plain(note))
     end
   end
   return out
@@ -244,7 +247,9 @@ local function announce(newer, manual)
   if cechoLink then
     -- A client action, not a game command: the outbound rule (widget
     -- affordances send real commands) has nothing to send here.
-    cechoLink(string.format("<%s>[Install update now]", P.link),
+    -- Underlined, not bracketed: the underline is what reads as a link in
+    -- a stream of plain text, and the words say what a click does.
+    cechoLink(string.format("<%s><u>Click here to install now</u>", P.link),
       function() mdwui.installUpdate() end,
       string.format("Download and install %s %s", mdwui.packageName, latest.version), true)
     -- The link is a mouse affordance and this surface is a keyboard one, so

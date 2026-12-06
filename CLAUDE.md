@@ -279,7 +279,8 @@ state on every build. Rule: every new widget or player-facing toggle gets a
 The `Sound` HEADER menu is the other half of that split, and the rule between
 them: a gear row is one action, a header menu is a SET of choices. It is the
 web client's site-nav sound menu - slider, Mute, the transport (Play, Stop,
-Prev, Next), divider, Repeat/Shuffle, catalog, who picks the music - and it
+Prev, Next), divider, Repeat/Shuffle, catalog, who picks the music, Clear
+playlist - and it
 REPLACED a Music widget that drew the same panel: one surface for sound, in the
 place the web client puts it. The transport sits ABOVE the divider with the
 volume and Mute rather than at the foot of the card: it acts on whatever is
@@ -477,8 +478,8 @@ the answer. The `[ UI - ]` tag around it stays gold either way - the marker a
 player scans back for must never change colour with the message, which is why
 the hue goes on the body and not on `mdwui.say`.
 
-The install is reachable BOTH ways - the offer's `[Install update now]`
-link and `ui update install` - because the link is a mouse affordance and this
+The install is reachable BOTH ways - the offer's underlined `Click here to
+install now` link and `ui update install` - because the link is a mouse affordance and this
 surface is a keyboard one. Installing NEVER happens on its own: the check prints the new
 version and its notes with a link, and only that link installs. The swap
 itself is defensive because a failed one leaves a player with no UI at all -

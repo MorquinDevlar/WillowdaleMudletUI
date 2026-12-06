@@ -30,6 +30,10 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+### Changed
+
+- The update offer's install link reads "Click here to install now" and is underlined.
+
 ### Fixed
 
 - `Journal` entries showed colour markup such as `<ansi fg="command">` around words.
