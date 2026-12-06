@@ -30,6 +30,10 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+### Fixed
+
+- `Journal` entries showed colour markup such as `<ansi fg="command">` around words.
+
 ## 0.6.1 - 2026-10-30
 
 ### Added

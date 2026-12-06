@@ -77,10 +77,20 @@ local function unescapeBreaks(text)
   return (tostring(text or ""):gsub("\\n", "\n"))
 end
 
+--- Journal text arrives with the game's colour markup still in it:
+-- `<ansi fg="command">donate</ansi>`. Guide 5.15 calls `content` plain
+-- prose, but the server sends the topic text as written and only the telnet
+-- renderer turns the tags into colour. Until the payload carries a rendered
+-- form, the tags come out here so the player reads the words. Only `ansi`
+-- tags go: any other angle bracket is the text's own.
+local function untag(text)
+  return (tostring(text or ""):gsub("<ansi[^>]*>", ""):gsub("</ansi>", ""))
+end
+
 --- Journal prose at `pad`: one wrapped block per source line, blank lines
 -- kept. A book page and a plain entry print the same way.
 local function renderProse(co, C, W, text, pad)
-  for line in (unescapeBreaks(text) .. "\n"):gmatch("([^\n]*)\n") do
+  for line in (untag(unescapeBreaks(text)) .. "\n"):gmatch("([^\n]*)\n") do
     if line == "" then
       co:decho("\n")
     else
@@ -160,7 +170,7 @@ local function renderBookPages(co, C, W, id, book, pad)
   if #pages == 0 then return false end
   local page = math.max(1, math.min(tonumber(mdwui.state.pjBookPage[tostring(id)]) or 1, #pages))
   if book.title and book.title ~= "" then
-    mdwui.wrapEcho(co, W, C.charHeader, book.title, pad)
+    mdwui.wrapEcho(co, W, C.charHeader, untag(book.title), pad)
   end
   co:decho(string.format("%s<%s><i>page %d of %d</i>\n", pad, C.charLabel, page, #pages))
   renderProse(co, C, W, pages[page], pad)
@@ -203,17 +213,17 @@ local function renderEntryBody(co, C, W, id, pad)
   end
 
   if entry.summary and entry.summary ~= "" then
-    mdwui.wrapEcho(co, W, C.qjKv, entry.summary, pad, "i")
+    mdwui.wrapEcho(co, W, C.qjKv, untag(entry.summary), pad, "i")
   end
   if entry.source and entry.source ~= "" then
-    mdwui.wrapEcho(co, W, C.faint, "Heard from " .. entry.source, pad, "i")
+    mdwui.wrapEcho(co, W, C.faint, "Heard from " .. untag(entry.source), pad, "i")
   end
   if entry.room_title and entry.room_title ~= "" then
     local where = entry.room_title
     if entry.zone and entry.zone ~= "" then
       where = string.format("%s (%s)", where, entry.zone)
     end
-    mdwui.wrapEcho(co, W, C.faint, "Found in " .. where, pad, "i")
+    mdwui.wrapEcho(co, W, C.faint, "Found in " .. untag(where), pad, "i")
   end
 
   local content = entry.content
@@ -306,7 +316,7 @@ function mdwui.renderJournal()
     -- entry in the main window too (guide 5.15's outbound rule). `index` is
     -- what that command takes - never `id`, which is only for caching.
     local title = (entry.available == false) and "[no longer in the world]"
-      or ((entry.title ~= nil and entry.title ~= "") and entry.title or "(untitled)")
+      or ((entry.title ~= nil and entry.title ~= "") and untag(entry.title) or "(untitled)")
     local name = mdwui.clipText(title, math.max(4, W - 2 - #idText - 1))
     mdwui.link(co, string.format("<%s>%s",
       (entry.available == false) and C.faint or C.charHeader, name),

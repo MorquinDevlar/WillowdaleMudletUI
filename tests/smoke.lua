@@ -3120,6 +3120,21 @@ gmcp.Char.Journal.Entry = { id = 12, index = 1, title = "The Dark Forest Vol. 1"
 raiseEvent("gmcp.Char.Journal.Entry", "gmcp.Char.Journal.Entry")
 check(joined(pjournal):gsub("<[%d,]+>", ""):find("First line.\n\n  Third line.", 1, true) ~= nil,
   "a plain entry's prose keeps its breaks and its blank line")
+-- The server sends journal text with its colour tags unrendered; the words
+-- must reach the player without the markup, and a bracket that is not an
+-- ansi tag stays.
+do
+  gmcp.Char.Journal.Entry = { id = 12, index = 1, title = "The Dark Forest Vol. 1",
+    is_book = false, available = true, category = "books",
+    source = '<ansi fg="mobname">Emlyn</ansi>',
+    content = 'Type <ansi fg="command">donate</ansi> and an <item>.' }
+  raiseEvent("gmcp.Char.Journal.Entry", "gmcp.Char.Journal.Entry")
+  local pjTagged = joined(pjournal):gsub("<[%d,]+>", ""):gsub("</?[biruso]>", ""):gsub("%s+", " ")
+  check(pjTagged:find("Type donate and an <item>.", 1, true) ~= nil
+    and pjTagged:find("Heard from Emlyn", 1, true) ~= nil
+    and pjTagged:find("ansi", 1, true) == nil,
+    "journal text loses its ansi colour tags and keeps every other bracket")
+end
 
 -- A counts push means "re-request the category you are showing", and it must
 -- drop the entry cache with it (content can have been rewritten).
