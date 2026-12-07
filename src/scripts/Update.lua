@@ -95,6 +95,10 @@ local P = {
   good = "green",       -- the version on offer
   dim = "dim_gray",     -- dates, URLs, asides
   link = "ForestGreen", -- the clickable install lines
+  -- The typed command beside a link. Link and command share their look with
+  -- the mapper's update offer (green underlined words, yellow command), so a
+  -- player who has seen one knows the other.
+  cmd = "yellow",
 }
 
 --- Remote text quoted onto the console: drop "<" so a bullet reading "<b>"
@@ -248,16 +252,18 @@ local function announce(newer, manual)
     -- A client action, not a game command: the outbound rule (widget
     -- affordances send real commands) has nothing to send here.
     -- Underlined, not bracketed: the underline is what reads as a link in
-    -- a stream of plain text, and the words say what a click does.
-    cechoLink(string.format("<%s><u>Click here to install now</u>", P.link),
+    -- a stream of plain text, and the words say what a click does. Always
+    -- underlined rather than on hover: Mudlet styles hover only on OSC 8
+    -- links from the game, and those can only send text to the server.
+    cechoLink(string.format("<%s><u>Click here to install the update</u>", P.link),
       function() mdwui.installUpdate() end,
       string.format("Download and install %s %s", mdwui.packageName, latest.version), true)
     -- The link is a mouse affordance and this surface is a keyboard one, so
     -- the typed form goes out beside it: plenty of players would rather not
     -- reach for the mouse mid-session.
-    line(string.format("   <%s>or type: ui update install", P.dim))
+    line(string.format("<reset>  or type <%s>ui update install", P.cmd))
   else
-    line(string.format("  <%s>Type ui update install to take it.", P.dim))
+    line(string.format("<reset>Type <%s>ui update install<reset> to take it.", P.cmd))
   end
   line("")
 end
@@ -468,12 +474,12 @@ end
 -- fail ends the same way: the file is on disk and good, so the one useful
 -- thing left is a click that installs it.
 --
--- Spelled out, not "[Install it now]": this only ever appears when something
+-- Spelled out, not "Install it now": this only ever appears when something
 -- has gone wrong, and the player reading it has just watched an update not
 -- happen. It should say what clicking will do.
 function mdwui.offerManualInstall(path)
   if not cechoLink then return end
-  cechoLink(string.format("<%s>[Click here to manually install the update]", P.link),
+  cechoLink(string.format("<%s><u>Click here to install the update manually</u>", P.link),
     function() manualInstall(path) end, "Install " .. plain(path), true)
   line("")
 end

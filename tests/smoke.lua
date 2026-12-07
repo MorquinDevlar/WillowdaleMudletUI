@@ -4047,8 +4047,10 @@ local injected = feed(FEED:gsub("A bug", "<b>bold<r> and <green>green"))
 check(injected:find("bold", 1, true) ~= nil and injected:find("<b>", 1, true) == nil
   and injected:find("<r>", 1, true) == nil and injected:find("green>green", 1, true) ~= nil,
   "colour markup in the changelog is stripped, not obeyed")
-local installLink = uiLink("<u>Click here to install now</u>")
+local installLink = uiLink("<u>Click here to install the update</u>")
 check(installLink ~= nil, "the offer ends in a clickable, underlined install line")
+check(table.concat(H.main._echoed):find("or type <yellow>ui update install", 1, true) ~= nil,
+  "the typed command follows the link in yellow, as in the mapper's offer")
 
 -- The offer arrives unasked, between a room description and whatever the
 -- player types next, so it needs room around it or it reads as part of one or
@@ -4062,7 +4064,7 @@ check(plainOffer:find("A new " .. mdwui.packageName .. " is ready to install", 1
 check(plainOffer:sub(1, 1) == "\n", "with a blank line above it")
 check(plainOffer:find("\n\n[ UI - " .. mdwui.packageName, 1, true) ~= nil,
   "another between the headline and the version line")
-check(plainOffer:find("\n\nClick here to install now", 1, true) ~= nil,
+check(plainOffer:find("\n\nClick here to install the update  or type ui update install", 1, true) ~= nil,
   "another between the notes and the call to action")
 check(plainOffer:sub(-2) == "\n\n", "and one below the whole block")
 -- The headline is the one line here that has to catch an eye already reading
@@ -4130,7 +4132,7 @@ check(feed(SAME_FEED):find("You are on the latest version (" .. mdwui.version ..
 -- server keeps one copy at one path - so a feed cannot point the installer
 -- anywhere, and the version it named cannot disagree with what arrives.
 feed(FEED)
-uiLink("Click here to install now").cb()
+uiLink("Click here to install the update").cb()
 local assetUrl = H.downloads[#H.downloads].url
 check(assetUrl == mdwui.packageUrl,
   "the install link downloads the package the server hosts, at its fixed path")
@@ -4240,7 +4242,7 @@ check(watch:find("Update failed", 1, true) ~= nil and watch:find("refused", 1, t
 check(watch:find(refusedPath, 1, true) ~= nil, "and hands the saved package back")
 check(watch:find("firebrick", 1, true) ~= nil,
   "painted as a failure, not as ordinary output")
-check(uiLink("[Click here to manually install the update]") ~= nil,
+check(uiLink("<u>Click here to install the update manually</u>") ~= nil,
   "with a link that spells out what it will do, and really is clickable")
 mdw.swapPackage = realSwap
 os.remove(refusedPath)
@@ -4434,11 +4436,11 @@ do
   for _ = 1, 6 do H.flushTimers() end -- the swap, MDW's whole ladder, the watchdog
   local lost = table.concat(H.main._echoed)
   check(lost:find("did not finish", 1, true) ~= nil and lost:find("saving the profile", 1, true) ~= nil
-    and uiLink("[Click here to manually install the update]") ~= nil,
+    and uiLink("<u>Click here to install the update manually</u>") ~= nil,
     "a swap still waiting when the watchdog fires hands the package back, and says why")
   H.saving = false
   local uninstallsAtLink = #H.uninstalled
-  uiLink("[Click here to manually install the update]").cb()
+  uiLink("<u>Click here to install the update manually</u>").cb()
   check(H.uninstalled[#H.uninstalled] == mdwui.packageName and #H.uninstalled == uninstallsAtLink + 1
     and H.installed[#H.installed] == lostPath,
     "and its link replaces the copy Mudlet still holds instead of installing over it")

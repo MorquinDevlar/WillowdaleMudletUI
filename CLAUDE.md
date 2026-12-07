@@ -479,8 +479,13 @@ player scans back for must never change colour with the message, which is why
 the hue goes on the body and not on `mdwui.say`.
 
 The install is reachable BOTH ways - the offer's underlined `Click here to
-install now` link and `ui update install` - because the link is a mouse affordance and this
-surface is a keyboard one. Installing NEVER happens on its own: the check prints the new
+install the update` link and `ui update install` - because the link is a mouse affordance and this
+surface is a keyboard one. Link and typed command look exactly like the
+mapper's update offer (ForestGreen underlined words, the command in yellow on
+the same line), so the two packages' offers read as one convention; change
+one and change the other. The underline is permanent, not on hover: Mudlet
+styles hover only on OSC 8 links from the game, whose clicks can only send
+text to the server. Installing NEVER happens on its own: the check prints the new
 version and its notes with a link, and only that link installs. The swap
 itself is defensive because a failed one leaves a player with no UI at all -
 verify the download BEFORE touching the installed package (zip magic `PK`,
