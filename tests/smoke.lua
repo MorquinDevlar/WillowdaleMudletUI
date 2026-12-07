@@ -3767,6 +3767,10 @@ check(mdw.config.leftDockWidth == 320
   and mdw.config.theme == mdw.layoutDefaults.theme
   and mdw.visibility.leftSidebar and mdw.visibility.rightSidebar and mdw.visibility.promptBar,
   "ui reset confirm restores the factory layout, our own dock width included")
+-- The burger is a gameConfig seed too, so it shows once a setup merged it.
+check(mdw.promptBarMenuBtn ~= nil
+  and table.concat(mdw.promptBarMenuBtn._echoed or {}):find("\226\152\176", 1, true) ~= nil,
+  "the prompt bar's settings button is a burger (U+2630), not MDW's ellipsis")
 check(mdw.widgets["Combat"] ~= nil and mdw.widgets["Comm"].tabsByName["Global"] ~= nil
   and mdw.widgets["Character"].stackId == "MDWUI_Char", "and rebuilds our widgets and groups")
 check(mdw.gameSettings[mdwui.packageName].promptBar.enemy == true,
@@ -3794,6 +3798,104 @@ mdwui.buildUI()
 H.flushTimers()
 check(table.concat(H.main._echoed):find("Type ui for", 1, true) == nil,
   "the one-time hint does not repeat on later builds")
+
+-- The input bar: MDW moves Mudlet's own input line into a strip under the
+-- prompt bar, where the web client keeps its field, and `ui input` is the
+-- player's switch. Its own function rather than a do block: the main chunk
+-- is at Lua 5.1's 200-local cap, and every local a block declares still
+-- counts against it while the block runs.
+;(function()
+  -- The value cell of the overview's input row.
+  local function overviewValue()
+    return (uiRun(""):gsub("<[%w_]+>", "")):match("input%s+(%S+)%s+on|off")
+  end
+  -- The look is webclient.css #input-area / #command-input, seeded as
+  -- defaults only (no MDW call at load time).
+  local seed = mdw.gameConfig
+  check(seed.useInputBar == true
+    and seed.inputBarBackgroundRGB == nil -- follows mainBackground (#111010)
+    and table.concat(seed.inputBarFieldBackgroundRGB, ",") == "51,51,51"
+    and table.concat(seed.inputBarFieldForegroundRGB, ",") == "255,255,255"
+    and seed.inputBarFieldRadius == 5 and seed.inputBarFieldPadding == 10
+    and seed.inputBarFieldPaddingY == 4
+    and seed.inputBarMaxRows == 5
+    and seed.inputBarPaddingTop == 4 and seed.inputBarPaddingRight == 10
+    and seed.inputBarPaddingBottom == 6 and seed.inputBarPaddingLeft == 10,
+    "the input bar is seeded with the web client's look")
+
+  -- An MDW from before the bar: the verb names the fix.
+  local setter = mdw.setInputBarVisible
+  mdw.setInputBarVisible = nil
+  check(uiRun("input on"):find("newer MDW", 1, true) ~= nil,
+    "ui input on an MDW without the bar asks for a newer MDW")
+  mdw.setInputBarVisible = setter
+
+  -- This stub's Mudlet cannot place its input line until told otherwise.
+  local said = uiRun("input on")
+  check(said:find("cannot move its input line", 1, true) ~= nil and not H.inputLine.placed,
+    "ui input on a Mudlet without the API says it needs a newer Mudlet")
+  check(overviewValue() == "-", "and the overview row has no value to show")
+
+  -- The API arriving mid-session does not build a bar into a UI built
+  -- without one; the player is told how to get it.
+  H.setPlacedInputLine(true)
+  said = uiRun("input on")
+  check(said:find("ui rebuild brings it in", 1, true) ~= nil and not H.inputLine.placed,
+    "ui input on a UI built without the bar points at ui rebuild")
+  uiRun("rebuild")
+  H.flushTimers()
+  check(mdw.isInputBarVisible() and H.inputLine.placed and mdw.inputBarContainer ~= nil,
+    "after ui rebuild the input line sits in the bar")
+  local style = H.inputLine.style
+  -- The field's box (colour, corners) is MDW's label behind a transparent
+  -- line: TCommandLine fills its whole rectangle, so it cannot round itself.
+  local box = mdw.inputBarField and mdw.inputBarField._css or ""
+  check(style:find("rgb(255,255,255)", 1, true) and style:find("padding: 4px 10px", 1, true)
+    and style:find("border: none", 1, true) and not style:find("margin", 1, true)
+    and box:find("rgb(51,51,51)", 1, true) and box:find("border-radius: 5px", 1, true),
+    "the field wears #command-input's colours, radius and padding, and no margin")
+  check(mdw.inputBarBg._css:find("rgb(17,16,16)", 1, true) ~= nil,
+    "the strip wears #input-area's background")
+  check(H.inputLine.geom.x == mdw.config.leftDockWidth + 10
+    and H.inputLine.geom.w == 1600 - mdw.config.leftDockWidth - mdw.config.rightDockWidth - 20,
+    "the field sits between the sidebars, inside the strip's padding")
+  -- The web client's prompt bar is the terminal's colour, and its 10px side
+  -- padding lines the gauges and the burger up with the field below.
+  check(mdw.promptBarBg._css:find("rgb(17,16,16)", 1, true) ~= nil
+    and mdw.styles.promptSplitter:find("border: none", 1, true) ~= nil,
+    "the prompt bar sits on the terminal's background, with no line over it")
+  local firstGauge = mdw.promptGauges[mdw.promptGaugeDefs[1].id]
+  local fieldX = mdw.inputLine:get_x() - mdw.inputBarContainer:get_x()
+  local fieldRight = fieldX + mdw.inputLine:get_width()
+  local btn = mdw.promptBarMenuBtn
+  check(firstGauge:get_x() - mdw.promptBarContainer:get_x() == fieldX
+    and btn:get_x() - mdw.promptBarContainer:get_x() + btn:get_width() == fieldRight,
+    "the gauge row starts and the burger ends at the field's edges")
+  check(overviewValue() == "on", "the overview row reads on")
+
+  said = uiRun("input off")
+  check(said:find("Input bar off", 1, true) ~= nil and not H.inputLine.placed
+    and H.inputLine.style == "" and mdw.visibility.inputBar == false,
+    "ui input off sends the line back to the footer row in its own look")
+  check(overviewValue() == "off", "and the overview row reads off")
+  said = uiRun("input")
+  check(said:find("Input bar on", 1, true) ~= nil and H.inputLine.placed,
+    "bare ui input toggles it back on")
+  said = uiRun("input sideways")
+  check(said:find("Say on or off", 1, true) ~= nil and H.inputLine.placed,
+    "a word that is neither on nor off changes nothing")
+  check(uiRun("help input"):find("ui input [on|off]", 1, true) ~= nil,
+    "ui help input prints its usage")
+  check(#H.sent == sentBeforeUi, "and nothing of it reaches the game")
+
+  -- Leave the session as the sections below expect it: a Mudlet without
+  -- the API, and a UI built without the bar.
+  uiRun("input off")
+  H.setPlacedInputLine(false)
+  uiRun("rebuild")
+  H.flushTimers()
+  check(mdw.inputBarContainer == nil and not H.inputLine.placed, "(input bar test undone)")
+end)()
 
 -- 10c. The self-updater (Update.lua). The feed is releases.json on the game
 -- server - generated from CHANGELOG.md at release time, no URLs in the data -
@@ -4493,7 +4595,10 @@ raiseEvent("gmcp.Char.Vitals")
 -- killAllTimers take its expiry timer, so the build has to arm it again.
 mdwui.state.combatFx = { tags = {}, self = { text = "-5", color = "#ff5f5f", at = getEpoch(),
   expires = getEpoch() + 1 } }
+check(H.profileSheet:find("TMainConsole QScrollBar", 1, true) ~= nil,
+  "the consoles' scrollbars wear the web client's thin handle")
 mdw.teardown()
+check(H.profileSheet == "", "an MDW teardown hands the profile style sheet back empty")
 check(mdwui.state.hpTrackCss == nil and mdwui.state.aeTrackCss == nil,
   "MDW teardown clears the prompt-gauge memos")
 check(H.nativeKeys["Numpad Walking"] == false,

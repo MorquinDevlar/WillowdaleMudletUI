@@ -30,6 +30,16 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+### Added
+
+- An input bar puts Mudlet's input line under the prompt bar, on a Mudlet that can place it.
+- `ui input [on|off]` and a Sidebars menu row turn the input bar off and on.
+
+### Changed
+
+- The prompt bar sits on the game text's background, and its settings button is a burger.
+- Scrollbars in the main window and every widget are thin and rounded.
+
 ## 0.6.2 - 2026-12-07
 
 ### Changed

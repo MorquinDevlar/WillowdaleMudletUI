@@ -502,7 +502,7 @@ on a bare timer. The manual-install link REPLACES the package through
 `mdw.swapPackage` while Mudlet still holds the old copy, because an install
 over it is refused. The fix reaches players on older copies of this package
 too: their updater installs the pinned MDW first and then calls ITS swap -
-which is why the pin is 0.9.6.
+which is why the pin was raised to 0.9.6 and must never drop below it.
 
 ## Bootstrapping MDW
 

@@ -189,6 +189,120 @@ function Geyser.Gauge:new(props, container)
   return g
 end
 
+-- Placed main input line (Mudlet/Mudlet#13227), behind MDW's input bar.
+-- Absent until a test installs it with H.setPlacedInputLine(true): a Mudlet
+-- without it is the case the bar - and `ui input` - must cope with. H.inputLine
+-- is what Mudlet holds: whether the line is out of its footer row, where, and
+-- the style sheet on it. sysMainCommandLineMoved is raised inside the calls,
+-- as Mudlet does; the window resize that follows a real placement is not
+-- modelled here (MDW's own suite covers it).
+H.inputLine = { placed = false, geom = nil, style = "" }
+do
+  local function setGeometry(...)
+    local args = { ... }
+    if type(args[1]) == "string" then table.remove(args, 1) end
+    local x, y, w, h, maxH = args[1], args[2], args[3], args[4], args[5]
+    if w < 50 or h < 10 or (maxH and maxH < h) then return nil, "refused" end
+    local g = H.inputLine.geom
+    if H.inputLine.placed and g.x == x and g.y == y and g.w == w and g.h == h and g.maxH == maxH then
+      return true -- the same place again: a raise, no event
+    end
+    H.inputLine.placed = true
+    H.inputLine.geom = { x = x, y = y, w = w, h = h, maxH = maxH }
+    raiseEvent("sysMainCommandLineMoved", "placed")
+    return true
+  end
+  local function resetGeometry()
+    if H.inputLine.placed then
+      H.inputLine.placed, H.inputLine.geom = false, nil
+      raiseEvent("sysMainCommandLineMoved", "footer")
+    end
+    return true
+  end
+
+  -- Geyser.MainCommandLine as that build has it: one owner of the one line,
+  -- a `placed` flag its own handler clears when anything else moves the line,
+  -- show places and hide releases - and only the owner releases.
+  local owner, ownCall
+  local function place(line)
+    local c = line.container
+    local x = (c and c:get_x() or 0) + line._x
+    local y = (c and c:get_y() or 0) + line._y
+    local outer = ownCall
+    ownCall = line
+    local ok = setMainCommandLineGeometry(x, y, line._w, line._h,
+      line.maxHeight and math.max(line._h, line.maxHeight) or nil)
+    ownCall = outer
+    if ok then
+      if owner and owner ~= line then owner.placed = false end
+      owner = line
+    end
+  end
+  local function release(line)
+    line.placed = false
+    if owner ~= line then return end
+    owner = nil
+    local outer = ownCall
+    ownCall = line
+    resetMainCommandLineGeometry()
+    ownCall = outer
+  end
+  local MainCommandLine = {}
+  function MainCommandLine:new(props, container)
+    local el = newElement(props, container)
+    H.labels[props.name] = nil -- not a label
+    el.maxHeight, el.placed = props.maxHeight, false
+    el._handler = "MCL_" .. tostring(props.name)
+    registerNamedEventHandler("Geyser", el._handler, "sysMainCommandLineMoved", function()
+      if ownCall ~= el then
+        el.placed = false
+        if owner == el then owner = nil end
+      end
+    end)
+    function el.show(line, auto)
+      if Element.show(line, auto) == false then return false end
+      if not (line.hidden or line.auto_hidden) then
+        line.placed = true
+        place(line)
+      end
+    end
+    function el.hide(line, auto)
+      if not (line.hidden or line.auto_hidden) then release(line) end
+      Element.hide(line, auto)
+    end
+    function el.reposition(line)
+      if line.placed and not (line.hidden or line.auto_hidden) then place(line) end
+    end
+    function el.move(line, x, y) Element.move(line, x, y); line:reposition() end
+    function el.resize(line, w, h) Element.resize(line, w, h); line:reposition() end
+    function el.setMaxHeight(line, px) line.maxHeight = px; line:reposition() end
+    function el.setStyleSheet(line, css)
+      css = css or line.stylesheet
+      setCmdLineStyleSheet("main", css)
+      line.stylesheet = css
+    end
+    function el.delete(line)
+      deleteNamedEventHandler("Geyser", line._handler)
+      release(line)
+      Element.delete(line)
+    end
+    if props.hidden then
+      el.hidden, el._shown = true, false
+    else
+      el.placed = true
+      place(el)
+    end
+    return el
+  end
+
+  function H.setPlacedInputLine(on)
+    setMainCommandLineGeometry = on and setGeometry or nil
+    resetMainCommandLineGeometry = on and resetGeometry or nil
+    setCmdLineStyleSheet = on and function(_, css) H.inputLine.style = css end or nil
+    Geyser.MainCommandLine = on and MainCommandLine or nil
+  end
+end
+
 -- Global Mudlet API ---------------------------------------------------------
 -- Qt cursor shapes (KeyCodes.lua), read by MDW's drag handles and buttons.
 mudlet = {
@@ -223,6 +337,9 @@ function setBorderLeft() end
 function setBorderRight() end
 function setBorderTop() end
 function setBorderBottom() end
+-- The profile's style sheet, as the last setProfileStyleSheet left it.
+H.profileSheet = ""
+function setProfileStyleSheet(css) H.profileSheet = css; return true end
 function setBackgroundColor() end
 function setBgColor() end
 function setFgColor() end

@@ -112,7 +112,12 @@ mdwui.version = "0.6.2"
 -- save out and says "retrying"/"queued". It reaches players on OLDER copies of
 -- this package as well: their updater installs the MDW pinned here first and
 -- then calls ITS swapPackage.
-mdwui.minMdwVersion = "0.9.6"
+--
+-- 0.10.0 is the input bar (useInputBar, mdw.setInputBarVisible) and the
+-- prompt bar and scrollbar seeds below. The bar itself still needs a Mudlet
+-- that can place its input line; MDW checks for the functions, so on any
+-- other Mudlet it is simply not built.
+mdwui.minMdwVersion = "0.10.0"
 -- The MDW release this package installs when MDW is missing or too old
 -- (mdwui.ensureMdw, Update.lua). Mudlet has NO package dependency
 -- resolution - the mfile "dependencies" field is read by the package exporter
@@ -508,6 +513,22 @@ mdw.gameConfig.usePromptTrigger = false
 -- defaults). Re-enabling the Vitals line grows the bar via
 -- ensurePromptBarHeight at toggle time.
 mdw.gameConfig.promptBarHeight = 48
+-- The prompt bar's settings button as a burger (U+2630), not MDW's default
+-- vertical ellipsis. A departure from the web client, by choice.
+mdw.gameConfig.promptBarMenuGlyph = "\226\152\176"
+-- The web client's prompt bar is the terminal's own colour (#111010 for
+-- #terminal-panel, #prompt-bar and #input-area alike), so it floats above
+-- the input instead of reading as a panel. Its 10px side padding is the
+-- input area's too, which lines the gauges and the burger up with the
+-- field's edges below.
+mdw.gameConfig.promptBarMatchesMain = true
+mdw.gameConfig.promptBarPaddingX = 10
+-- The web client's panels draw thin rounded scrollbars (webclient.css
+-- .dv-content-container: thumb #3a3530 on the panel background); MDW does
+-- the same for every console. This replaces any profile style sheet the
+-- player set through setProfileStyleSheet - MDW hands it back empty when
+-- the UI is torn down.
+mdw.gameConfig.styleConsoleScrollBars = true
 -- Wider than MDW's 250 for the same reason, and only on a fresh profile: the
 -- left dock carries the two-column panels - Character's label/value pairs,
 -- Affects' name against its right-aligned duration - and at 250 those columns
@@ -515,6 +536,33 @@ mdw.gameConfig.promptBarHeight = 48
 -- default content font size. The right dock keeps MDW's width: it holds Comm
 -- and the map, which take whatever they are given.
 mdw.gameConfig.leftDockWidth = 320
+-- The web client's input field sits under the game text, between the
+-- panels, not across the window's foot: MDW's input bar moves Mudlet's own
+-- line there (`ui input` turns it off and on). Inert on a Mudlet that cannot
+-- place its input line, and on an MDW without the bar - the keys below are
+-- then merged into mdw.config and never read. The look is webclient.css
+-- #input-area (the strip: #111010, padding 4 10 6) and #command-input (the
+-- field: #333, white, no border, 5px radius, 10px padding); the field's font
+-- is the main console's, which is the terminal's face there too. The strip's
+-- colour is left unset: #111010 is MDW's mainBackground, which the strip
+-- follows by default, so it stays one colour with the terminal and the
+-- prompt bar under any theme.
+mdw.gameConfig.useInputBar = true
+mdw.gameConfig.inputBarFieldBackgroundRGB = { 51, 51, 51 }
+mdw.gameConfig.inputBarFieldForegroundRGB = { 255, 255, 255 }
+mdw.gameConfig.inputBarFieldRadius = 5
+mdw.gameConfig.inputBarFieldPadding = 10
+-- Top and bottom less than the web's 10: the field is one row, and 10 there
+-- made it taller than the row needs. The sides keep the web's 10.
+mdw.gameConfig.inputBarFieldPaddingY = 4
+-- The web field is a textarea that grows as lines are added (Shift+Return,
+-- or a line that wraps); five rows keeps a long multi-line command readable
+-- without the field taking over the terminal above it.
+mdw.gameConfig.inputBarMaxRows = 5
+mdw.gameConfig.inputBarPaddingTop = 4
+mdw.gameConfig.inputBarPaddingRight = 10
+mdw.gameConfig.inputBarPaddingBottom = 6
+mdw.gameConfig.inputBarPaddingLeft = 10
 
 -- MDW runs this on every UI build (install, profile load, MDW update). The
 -- closure indirection matters: buildUI is defined in a later script, but is

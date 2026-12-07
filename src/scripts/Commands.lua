@@ -1062,6 +1062,33 @@ COMMANDS = {
       mdwui.say(string.format("Prompt %s %s.", key, value and "on" or "off"))
     end },
 
+  { name = "input",
+    usage = "ui input [on|off]",
+    help = "The input bar: Mudlet's own input line, moved out of the footer row under the "
+      .. "whole window into a strip under the prompt bar, between the sidebars - where the "
+      .. "web client keeps it. Bare toggles it. Needs a Mudlet that can place its input line.",
+    run = function(words)
+      local fn = capability("setInputBarVisible")
+      if not fn then return end
+      local on = parseOnOff(words[2], mdw.isInputBarVisible and mdw.isInputBarVisible())
+      if on == nil then
+        mdwui.say("Say on or off, not '" .. plain(words[2]) .. "'.")
+        return
+      end
+      local ok, code = fn(on)
+      if ok then
+        mdwui.say(on and "Input bar on - the input line sits under the prompt bar."
+          or "Input bar off - the input line is back in Mudlet's footer row.")
+      elseif code == "unsupported" then
+        mdwui.say("This Mudlet cannot move its input line (setMainCommandLineGeometry is "
+          .. "missing), so it stays in the footer row. It needs a newer Mudlet.")
+      else
+        -- "disabled": this build of the UI has no bar - the package joined a
+        -- session MDW had already built, and gameConfig only merges at setup.
+        mdwui.say("This UI was built without the input bar. ui rebuild brings it in.")
+      end
+    end },
+
   { name = "combat",
     usage = "ui combat [<key> [on|off]]",
     help = "Combat widget sections: hp ae balance companion enemy info (info is the enemy "
@@ -1711,6 +1738,13 @@ local ONOFF_ROWS = {
     value = function() return mdwui.tbl(mdw.visibility).rightSidebar and true or false end },
   { cmd = "prompt bar", link = "prompt bar", opts = "on|off   the prompt bar itself",
     value = function() return mdwui.tbl(mdw.visibility).promptBar and true or false end },
+  -- "-" where there is no bar to switch: a Mudlet that cannot place its input
+  -- line, an MDW without the bar, or a build that predates this package.
+  { cmd = "input", link = "input", opts = "on|off   the input line under the prompt bar",
+    value = function()
+      if not (mdw and mdw.inputBarAvailable and mdw.inputBarAvailable()) then return "-" end
+      return mdw.isInputBarVisible() and true or false
+    end },
 }
 for _, key in ipairs(PROMPT_KEYS) do
   ONOFF_ROWS[#ONOFF_ROWS + 1] = { cmd = "prompt " .. key, link = "prompt " .. key,

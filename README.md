@@ -53,6 +53,13 @@ on `ui music volume`.
   the share saved. Closed by default; the gear menu at the top left opens it,
   floating in the top-right corner until you put it somewhere else
 - **Prompt bar** - your real in-game prompt, delivered over GMCP as ANSI
+- **Input bar** - Mudlet's own input line, moved out of the footer row under
+  the whole window into a strip under the prompt bar, between the sidebars,
+  where the web client keeps its input field. History, tab completion and
+  your key bindings come with it. Needs a Mudlet that can place its input
+  line; on any other it stays in the footer row. Turn it off with
+  `ui input off` or the Sidebars menu; Mudlet's Compact input line toggle
+  sends it home too
 - **Map** - Mudlet's native mapper, fed by the server's Client.Map protocol
 - **Numpad walking** - the same keypad shortcuts as the web client: 1-9 walk
   (5 looks), `-` goes up and `+` goes down, whether or not the command line
@@ -85,6 +92,7 @@ ui ungroup <widget>                   pull it out into its own group
 
 ui sidebar left|right [on|off]        (or just: ui left, ui right)
 ui prompt bar [on|off]                the prompt bar itself
+ui input [on|off]                     the input line under the prompt bar
 ui numpad [on|off]                    numpad walking
 ui width left|right <px|+n|-n>        dock width
 ui height <widget> <px|+n|-n>         the height of the row it sits in
@@ -156,11 +164,11 @@ integration contract (it only seeds tables at load time and MDW invokes it
 whenever its UI builds). Widget arrangement is yours after the first run: MDW
 persists your layout, and the default grouping never overrides it.
 
-**MDW 0.9.6 or newer is required, and this package installs it for you.**
+**MDW 0.10.0 or newer is required, and this package installs it for you.**
 Install the UI on its own and it fetches the MDW release it was built against,
 then builds the interface once MDW lands - Mudlet resolves no package
 dependencies itself. If that download cannot be made (no network, GitHub
-blocked) it declines to build and prints a single `needs MDW 0.9.6 or newer`
+blocked) it declines to build and prints a single `needs MDW 0.10.0 or newer`
 line on the main console with the URL, rather than half a UI. MDW is never
 downgraded: a newer one than the minimum is left alone.
 
