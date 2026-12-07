@@ -30,6 +30,8 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-07
+
 ### Added
 
 - An input bar puts Mudlet's input line under the prompt bar, on a Mudlet that can place it.
