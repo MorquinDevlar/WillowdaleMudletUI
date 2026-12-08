@@ -30,6 +30,8 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-08
+
 ### Changed
 
 - When you are several releases behind, the update offer's line about the earlier releases stands on its own, with `ui update notes` in yellow.
