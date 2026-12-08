@@ -4068,8 +4068,10 @@ check(offer:find("A big new thing", 1, true) ~= nil,
   "and the newest release's notes")
 check(offer:find("Something else", 1, true) == nil,
   "but NOT the notes of every older release behind it")
-check(offer:find("and 1 earlier release", 1, true) ~= nil,
+check(offer:find("Plus <white>1 earlier release", 1, true) ~= nil,
   "which is counted instead, with a pointer to the full list")
+check(offer:find("<yellow>ui update notes", 1, true) ~= nil,
+  "the pointer's command in the same yellow as the install command")
 -- The offer prints the version and date in its own first line, so the notes
 -- under it do not repeat the pair as a heading.
 local _, headings = offer:gsub(V_LATEST, "")
@@ -4102,6 +4104,8 @@ check(plainOffer:find("\n\n[ UI - " .. mdwui.packageName, 1, true) ~= nil,
   "another between the headline and the version line")
 check(plainOffer:find("\n\nClick here to install the update  or type ui update install", 1, true) ~= nil,
   "another between the notes and the call to action")
+check(plainOffer:find("\n\nPlus 1 earlier release since " .. V_INSTALLED, 1, true) ~= nil,
+  "and the pointer to earlier releases stands flush left after a blank line")
 check(plainOffer:sub(-2) == "\n\n", "and one below the whole block")
 -- The headline is the one line here that has to catch an eye already reading
 -- something else. Its TAG must not move with it: the marker a player scans

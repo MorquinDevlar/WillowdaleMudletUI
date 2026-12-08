@@ -239,13 +239,20 @@ local function announce(newer, manual)
   for i = 1, math.min(#lines, MAX_OFFER_LINES) do
     line(lines[i])
   end
+  -- The pointer to the rest stands on its own line, flush left after a blank
+  -- one and with the command in the install line's yellow: indented and dim
+  -- it read as one more bullet of the newest release, and a player far behind
+  -- is the one who most needs to find it.
   local behind = #newer - 1
   if behind > 0 then
-    line(string.format("  <%s>and %d earlier release%s - type ui update notes for every change",
-      P.dim, behind, behind == 1 and "" or "s"))
+    line("")
+    line(string.format("<%s>Plus <%s>%d earlier release%s<%s> since %s. Type <%s>ui update notes<%s> to read every change.",
+      P.text, P.name, behind, behind == 1 and "" or "s", P.text, mdwui.version, P.cmd, P.text))
   elseif #lines > MAX_OFFER_LINES then
-    line(string.format("  <%s>(%d more lines - type ui update notes)",
-      P.dim, #lines - MAX_OFFER_LINES))
+    line("")
+    line(string.format("<%s>Plus <%s>%d more line%s<%s>. Type <%s>ui update notes<%s> to read them.",
+      P.text, P.name, #lines - MAX_OFFER_LINES, #lines - MAX_OFFER_LINES == 1 and "" or "s",
+      P.text, P.cmd, P.text))
   end
   line("") -- the call to action stands apart from the notes it follows
   if cechoLink then
