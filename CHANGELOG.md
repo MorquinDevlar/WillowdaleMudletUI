@@ -40,6 +40,9 @@ assets by name - so none of them may change.
 - `Sidebars`, `Widgets`, `Font Size` and `Theme` are rows in the gear menu at the top left, and each opens beside it.
 - The connection time reads like 00:12:53 and goes back to 00:00:00 when you disconnect.
 - The mapper's version reads "not installed" when the mapper is missing.
+- Requires MDW 0.11.0, which the update installs first. With it, group tabs
+  keep a small gap to the panel above them, and the Communications panel
+  re-wraps its text while you drag a sidebar edge, not only when you let go.
 
 ## 0.7.0 - 2026-12-07
 

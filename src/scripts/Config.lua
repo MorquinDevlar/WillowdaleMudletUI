@@ -117,7 +117,13 @@ mdwui.version = "0.7.0"
 -- prompt bar and scrollbar seeds below. The bar itself still needs a Mudlet
 -- that can place its input line; MDW checks for the functions, so on any
 -- other Mudlet it is simply not built.
-mdwui.minMdwVersion = "0.10.0"
+--
+-- 0.11.0 is the gap above group tabs, buffered text (Communications) that
+-- reflows during a resize drag instead of on release, and the header status
+-- and line-sized bars the top bar and time bar use. Those two are still
+-- feature-detected in Init.lua, so the pin is what brings them to players,
+-- not what makes them safe.
+mdwui.minMdwVersion = "0.11.0"
 -- The MDW release this package installs when MDW is missing or too old
 -- (mdwui.ensureMdw, Update.lua). Mudlet has NO package dependency
 -- resolution - the mfile "dependencies" field is read by the package exporter
