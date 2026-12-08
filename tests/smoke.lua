@@ -62,6 +62,14 @@ SETUPS = 0
 for _, name in ipairs(MDW_ORDER) do
   assert(pcall(dofile, MDW_SRC .. name .. ".lua"), "failed loading " .. name)
 end
+-- The header status (mdw.setHeaderStatus) is newer than the MDW this package
+-- requires, and the top bar falls back to the WillowdaleTop strip without it.
+-- So the suite first runs as on such an MDW: every strip check up to 12 sees
+-- the fallback path. Hiding the setter is enough, since the top bar takes the
+-- header path only when MDW has both it and headerStatusColumns, and MDW's
+-- own layout still calls the second. Section 12's MDW update brings it back,
+-- and the header path is checked from there (12 and 12b2).
+H.headerStatusSetter, mdw.setHeaderStatus = mdw.setHeaderStatus, nil
 do
   local realSetup = mdw.setup
   mdw.setup = function(...) SETUPS = SETUPS + 1 return realSetup(...) end
@@ -336,7 +344,10 @@ gmcp = {
     },
   },
   Comm = {},
-  Game = { Clock = { time = "12:34:56" }, Calendar = { phase = "day", day_name = "Mireday" },
+  -- The server's own shapes (guide 5.13): the clock is HH:MM, the calendar
+  -- whole, its phase capitalised.
+  Game = { Clock = { time = "12:34" }, Calendar = { phase = "Day", day_name = "Wanderday",
+    day = 3, week = 1, mire = "Thalrunmire", mire_num = 6, turning = 312, age = "New Growth" },
     -- The music catalog (guide 5.16): static for the life of the server
     -- process, in the order `music list` shows and a playlist plays in.
     Music = { base_url = "https://example.test/", tracks = {
@@ -388,15 +399,28 @@ local topPlain = topBarPlain()
 check(topPlain:find("Morquin") and topPlain:find("Ranger") and topPlain:find("Lvl%. 12"),
   "top bar shows name, class and level")
 check(topPlain:find("Con%. Time: %d%dh%d%dm%d%ds"), "top bar shows the connection timer")
-check(topPlain:find("UI v" .. mdwui.version, 1, true) ~= nil, "top bar shows the UI version")
-check(topPlain:find("MDW v" .. mdw.version, 1, true) ~= nil, "top bar shows MDW's version")
-check(topPlain:find("Mapper v9.9.9", 1, true) ~= nil,
+check(topPlain:find("UI: v" .. mdwui.version, 1, true) ~= nil, "top bar shows the UI: version")
+check(topPlain:find("MDW: v" .. mdw.version, 1, true) ~= nil, "top bar shows MDW's version")
+check(topPlain:find("Mapper: v9.9.9", 1, true) ~= nil,
   "top bar reads the mapper's exposed version")
+-- A mapper that is not installed is named as such, where a bare "v-" read
+-- as a version nobody could place.
+do
+  local version = mapper.version
+  mapper.version = nil
+  mdwui.renderTopBar()
+  local missing = topBarPlain()
+  check(missing:sub(-#"Mapper: not installed") == "Mapper: not installed"
+    and #missing == topBarWidth(),
+    "top bar says the mapper is not installed, flush right: " .. missing)
+  mapper.version = version
+  mdwui.renderTopBar()
+end
 -- Color coding: each package name carries its own hue, the "v" is dim and
 -- the version is the clock's body text, and the clock's unit letters take
 -- the class gold. Checked on the raw decho, before stripping.
 local topRaw = joined(topBar.console)
-check(topRaw:find("<" .. mdwui.config.colors.verMapper .. ">Mapper <"
+check(topRaw:find("<" .. mdwui.config.colors.verMapper .. ">Mapper: <"
   .. mdwui.config.colors.dim .. ">v<" .. mdwui.config.colors.text .. ">9.9.9",
   1, true) ~= nil,
   "package name takes its hue, the whole version the body text, the v dim")
@@ -406,14 +430,14 @@ check(topRaw:find("<" .. mdwui.config.colors.text .. ">%d%d<"
 -- The gap between the two groups is pure padding, so identity sits at column
 -- one and the versions end exactly at the bar's usable width.
 check(topPlain:find("Morquin - Ranger Lvl. 12", 1, true) == 1, "identity group sits flush left")
-check(topPlain:sub(-#"Mapper v9.9.9") == "Mapper v9.9.9"
+check(topPlain:sub(-#"Mapper: v9.9.9") == "Mapper: v9.9.9"
   and #topPlain == topBarWidth(),
   "right group padded flush to the bar's wrap width, one column short of the wrap")
 topBar.console:resize(700, nil)
 mdwui.renderTopBar()
 topPlain = topBarPlain()
 check(#topPlain == mdw.calculateWrap(700, mdw.config.contentFontSize) - 1
-  and topPlain:sub(-#"Mapper v9.9.9") == "Mapper v9.9.9",
+  and topPlain:sub(-#"Mapper: v9.9.9") == "Mapper: v9.9.9",
   "top bar re-pads to a narrower console")
 -- And the re-pad is MDW's to trigger, not the ticker's: the bar carries our
 -- renderer as its reflow (MDW 0.9.1), so a layout pass repaints it at the new
@@ -432,6 +456,18 @@ for _, id in ipairs(mdwui.state.timers) do
 end
 check((topBar.console._clears or 0) > topClears,
   "the 1s ticker repaints the top bar's connection clock")
+-- On an MDW without a header status the strip stays the one bar above the
+-- game text: the time bar (12b3) is the header path's, and the game time that
+-- arrives here is kept and painted nowhere. Forgotten again afterwards, so
+-- 12b3 starts from a session that has had none.
+do
+  raiseEvent("gmcp.Game.Calendar")
+  raiseEvent("gmcp.Game.Clock")
+  check(mdw.bars["WillowdaleTime"] == nil and mdw.barsHeight("top") == topBar.height
+    and mdwui.state.timeClock == "12:34",
+    "without a header status there is no time bar; the strip is the only bar above the game text")
+  mdwui.state.timeCalendar, mdwui.state.timeClock = nil, nil
+end
 
 -- Live sidebar drags: bindRenderer marks every panel reflow as a cheap pure
 -- repaint (MDW's liveReflow opt-in), so the width-aware Character grid
@@ -464,9 +500,9 @@ end
 do
   local clock = "%d%dh%d%dm%d%ds" -- the clock ticks in real time: matched, never compared
   local identity = "Morquin - Ranger Lvl. 12"
-  local uiV, mdwV = "UI v" .. mdwui.version, "MDW v" .. mdw.version
+  local uiV, mdwV = "UI: v" .. mdwui.version, "MDW: v" .. mdw.version
   -- The version group by how many it keeps, the rightmost going first.
-  local groups = { uiV, uiV .. " " .. mdwV, uiV .. " " .. mdwV .. " Mapper v9.9.9" }
+  local groups = { uiV, uiV .. " " .. mdwV, uiV .. " " .. mdwV .. " Mapper: v9.9.9" }
   -- Layout widths in columns, poorest first.
   local nameClock = #"Morquin" + 4 + 9
   local idClock = #identity + 4 + 9
@@ -537,11 +573,11 @@ do
     end
     if #s > math.max(0, limit) then
       bad = "longer than one column short of the wrap"
-    elseif s:find("Mapper v", 1, true) and not s:find("MDW v", 1, true) then
+    elseif s:find("Mapper: v", 1, true) and not s:find("MDW: v", 1, true) then
       bad = "the mapper's version outlived MDW's"
-    elseif s:find("MDW v", 1, true) and not s:find("UI v", 1, true) then
+    elseif s:find("MDW: v", 1, true) and not s:find("UI: v", 1, true) then
       bad = "MDW's version outlived ours"
-    elseif s:find("UI v", 1, true) and not s:find("Con. Time:", 1, true) then
+    elseif s:find("UI: v", 1, true) and not s:find("Con. Time:", 1, true) then
       bad = "the versions outlived the Con. Time label"
     elseif s:find("Con. Time:", 1, true) and not s:find("Ranger", 1, true) then
       bad = "the Con. Time label outlived class and level"
@@ -4612,6 +4648,10 @@ for _, id in ipairs(tickerIds) do
   if H.timers[id] then tickerAlive = true end
 end
 check(not tickerAlive, "affects ticker stopped by the teardown hook")
+-- The update brings an MDW with a header status (hidden since section 1):
+-- the teardown above took the strip with the rest of MDW's elements, and the
+-- rebuild puts the top bar in the header row instead.
+mdw.setHeaderStatus = H.headerStatusSetter
 mdw.setup()
 H.flushTimers()
 check(mdw.widgets["Combat"] ~= nil and mdw.widgets["Comm"] ~= nil,
@@ -4645,7 +4685,12 @@ check(H.labels["MDW_PromptGauge_hp_back"] ~= nil, "prompt gauges rebuilt after a
 check(H.labels["MDW_PromptGauge_enemy_back"] ~= nil,
   "toggled-on enemy gauge survives the update (settings persisted)")
 check(H.labels["MDW_PromptBarMenuBtn"] ~= nil, "prompt bar settings button rebuilt")
-check(mdw.bars["WillowdaleTop"] ~= nil, "top bar rebuilt after an MDW update")
+check(mdw.bars["WillowdaleTop"] == nil and H.labels["MDW_Bar_WillowdaleTop_Bg"] == nil
+  and mdw.barsHeight("top") == 0,
+  "updated to an MDW with a header status, the rebuild makes no WillowdaleTop strip")
+check(mdw.headerStatus.owner == mdwui.packageName and mdw.headerStatus.right ~= nil
+  and H.labels["MDW_HeaderStatusRight"]._shown,
+  "and puts the top bar in the header row instead, stamped as ours")
 -- loadLayout restores gameSettings one step before it runs our onReady, so
 -- the rebuild sees the saved choice rather than the default.
 check(mdwui.numpadWalking() == false and H.nativeKeys["Numpad Walking"] == false,
@@ -4669,6 +4714,451 @@ check(mdw.isSetUp and mdw.widgets["Combat"] ~= nil and mdw.widgets["Comm"] ~= ni
   "our widgets rebuilt after an in-place MDW reload, no resetProfile needed")
 check(mdw.widgets["Comm"].tabsByName["Global"] ~= nil, "rebuilt Comm carries our tab set")
 check(mdw.widgets["Items"] == nil, "demo widgets stay suppressed through the reload")
+
+-- 12b2. The top bar in MDW's header row (since section 12's update): the
+-- web client's toolbar after the last header menu button, the character in
+-- the middle of the row (MDW's centre part) and the connection time and
+-- versions flush right. The text is read off MDW's declaration, which is what
+-- this package hands MDW; MDW's own suite covers how the labels paint it and
+-- where the centre part slides to.
+check(mdw.bars["WillowdaleTop"] == nil and mdw.headerStatus.owner == mdwui.packageName
+  and H.labels["MDW_HeaderStatusRight"]._shown,
+  "the in-place MDW reload rebuilds the top bar in the header row too, still stamped as ours")
+-- Its own function rather than a do block, like the input bar's checks: the
+-- main chunk is at Lua 5.1's 200-local cap.
+;(function()
+  local C = mdwui.config.colors
+  local L, R = H.labels["MDW_HeaderStatusLeft"], H.labels["MDW_HeaderStatusRight"]
+  local M = H.labels["MDW_HeaderStatusCenter"]
+  local function plain(s) return s and (s:gsub("<[^>]*>", "")) or nil end
+  local function status() return plain(mdw.headerStatus.center), plain(mdw.headerStatus.right) end
+  -- The clock is compared, not matched, so time stands still for this block.
+  local realTime, savedLoginAt, savedMapper = os.time, mdwui.state.loginAt, mapper.version
+  local savedMute = H.config.muteMediaGame
+  local now = realTime()
+  os.time = function() return now end
+  mdwui.state.loginAt = now - (12 * 60 + 53)
+  mapper.version = "9.9.9"
+
+  gmcp.Char.Info = { name = "Morquin", level = 4, class = "weaver" }
+  raiseEvent("gmcp.Char.Info")
+  local identity = "Playing as: Morquin, Lvl. 4, Weaver"
+  local session = "Connection time: 00:12:53"
+  local versions = { "UI: v" .. mdwui.version, "MDW: v" .. mdw.version, "Mapper: v9.9.9" }
+  local center, right = status()
+  check(center == identity and right == session .. "    " .. table.concat(versions, " ")
+    and mdw.headerStatus.left == nil,
+    "Char.Info shows who is playing in the middle, and the connection time, a gap and the versions"
+    .. " on the right: " .. tostring(center) .. " | " .. tostring(right))
+  check(mdw.headerStatus.center == "<" .. C.charGold .. ">Playing as: <" .. C.toolbar
+    .. ">Morquin, Lvl. 4, Weaver",
+    "the label is the web client's gold, the character its toolbar gray")
+  local winW = getMainWindowSize()
+  check(M._shown and not L._shown and math.abs(M._x + M._w / 2 - winW / 2) < 1e-6,
+    "with room to spare MDW centres it on the window")
+  check(mdw.headerStatus.right:find("<" .. C.toolbar .. ">Connection time: <" .. C.toolbar
+    .. ">00:12:53", 1, true) == 1,
+    "the connection time is HH:MM:SS, in the toolbar gray too")
+  check(mdw.headerStatus.right:find("<" .. C.verMapper .. ">Mapper: <" .. C.dim .. ">v<"
+    .. C.text .. ">9.9.9", 1, true) ~= nil,
+    "the versions keep the strip's colors")
+  check(M._shown and R._shown and mdw.headerStatus.owner == mdwui.packageName,
+    "both parts show, and a GMCP re-declaration keeps our stamp")
+
+  -- Level and class join only once they are known, as in the web client.
+  local function centerFor(info)
+    gmcp.Char.Info = info
+    mdwui.renderTopBar()
+    return (status())
+  end
+  check(centerFor({ name = "Morquin", class = "weaver" }) == "Playing as: Morquin, Weaver",
+    "no level, no level part")
+  check(centerFor({ name = "Morquin", level = 4 }) == "Playing as: Morquin, Lvl. 4",
+    "no class, no class part")
+  check(centerFor({ name = "Morquin", level = newproxy(), class = newproxy() }) == "Playing as: Morquin",
+    "a JSON null from an older server is not shown as a level or a class")
+  check(centerFor({}) == nil and not M._shown and R._shown
+    and select(2, status()) == session .. "    " .. table.concat(versions, " "),
+    "before Char.Info names a character the middle is empty and the right part whole")
+  gmcp.Char.Info = { name = "Morquin", level = 4, class = "weaver" }
+
+  mapper.version = nil
+  mdwui.renderTopBar()
+  check(select(2, status()):sub(-#"Mapper: not installed") == "Mapper: not installed"
+    and mdw.headerStatus.right:find("<" .. C.verMapper .. ">Mapper: <" .. C.dim
+      .. ">not installed", 1, true) ~= nil,
+    "a mapper that is not installed is named as such")
+  mapper.version = "9.9.9"
+
+  -- Narrowing the window sheds the top bar a piece at a time, richest layout
+  -- first: the versions from the right, then the "Playing as" group, then the
+  -- "Connection time: " label, which leaves the bare clock. Every width is the
+  -- richest layout that fits MDW's count, so MDW never has to hide a part.
+  local layouts = {
+    { identity, session .. "    " .. table.concat(versions, " ") },
+    { identity, session .. "    " .. table.concat(versions, " ", 1, 2) },
+    { identity, session .. "    " .. versions[1] },
+    { identity, session },
+    { nil, session },
+    { nil, "00:12:53" },
+  }
+  local function width(layout) return #(layout[1] or "") + #layout[2] end
+  local seen, last, bad, firstWidth = {}, 0, nil, {}
+  for w = 1600, 150, -3 do
+    H.setWindowWidth(w)
+    raiseEvent("sysWindowResizeEvent")
+    local cols = mdw.headerStatusColumns()
+    local gotCenter, gotRight = status()
+    local level
+    for i, layout in ipairs(layouts) do
+      if layout[1] == gotCenter and layout[2] == gotRight then level = i break end
+    end
+    if not level then
+      bad = w .. " px shows an unknown layout: " .. tostring(gotCenter) .. " | " .. tostring(gotRight)
+    elseif level < last then
+      bad = w .. " px brings a richer layout back"
+    elseif level > 1 and width(layouts[level - 1]) <= cols then
+      bad = w .. " px drops a piece that still fits"
+    elseif width(layouts[level]) <= cols and not (R._shown and (M._shown or level > 4)) then
+      bad = w .. " px declares a layout that fits and MDW still hides a part"
+    elseif mdw.headerStatus.left ~= nil or L._shown then
+      bad = w .. " px puts text in the left part"
+    end
+    if bad then break end
+    seen[level], last = true, level
+    firstWidth[level] = firstWidth[level] or w
+  end
+  check(bad == nil, "narrowing the window sheds the top bar richest layout first: " .. tostring(bad))
+  check(seen[1] and seen[2] and seen[3] and seen[4] and seen[5] and seen[6],
+    "and every step of the order shows on the way down")
+  check(not R._shown, "until the bare clock no longer fits either, and MDW hides it")
+
+  -- A retitled header menu moves where the buttons end. At the narrowest
+  -- width the whole top bar fits, the Sound menu's " (Muted)" leaves no room
+  -- for the mapper's version, and the retitle re-picks at once rather than on
+  -- the next beat, so MDW never hides the centre part in between.
+  local fullWidth
+  for w = firstWidth[2], 1600 do
+    H.setWindowWidth(w)
+    raiseEvent("sysWindowResizeEvent")
+    if (status()) == identity and select(2, status()) == layouts[1][2] then fullWidth = w break end
+  end
+  check(fullWidth ~= nil, "a width where the whole top bar just fits")
+  -- There the middle of the window is too close to the long right part, so
+  -- MDW has slid the "Playing as" group left, a gap short of it.
+  do
+    local cfg = mdw.config
+    local cw = mdw.charWidthEstimate(cfg.headerMenuFontSize)
+    local textEnd = M._x + M._w / 2 + #identity * cw / 2
+    local rightStart = fullWidth - cfg.menuPaddingLeft - #layouts[1][2] * cw
+    check(M._shown and math.abs(textEnd + cfg.headerStatusGap - rightStart) < 1e-6,
+      "where it all just fits, the centre part sits a gap short of the right part")
+  end
+  H.config.muteMediaGame = false
+  mdwui.toggleSoundMute()
+  local mutedCenter, mutedRight = status()
+  check(mdw.headerMenus()[#mdw.headerMenus()].title == "Sound (Muted)"
+    and mutedCenter == identity and mutedRight == layouts[2][2] and M._shown and R._shown,
+    "muting re-picks the top bar for the longer Sound button: the mapper's version goes, "
+    .. "the centre part stays")
+  mdwui.toggleSoundMute()
+  check(select(2, status()) == layouts[1][2] and M._shown,
+    "and unmuting brings it back")
+
+  H.setWindowWidth(1600)
+  raiseEvent("sysWindowResizeEvent")
+
+  -- A build on this path removes a strip an earlier build left in the session.
+  mdw.createBar({ name = "WillowdaleTop", edge = "top", console = true })
+  check(mdw.barsHeight("top") > 0, "(a leftover strip, reserving its row)")
+  local armedBefore = {}
+  for id in pairs(H.timers) do armedBefore[id] = true end
+  mdwui.buildUI()
+  check(mdw.bars["WillowdaleTop"] == nil and H.labels["MDW_Bar_WillowdaleTop_Bg"] == nil
+    and mdw.barsHeight("top") == 0,
+    "a build with a header status removes a WillowdaleTop strip left from before")
+
+  -- The 1 s ticker that build armed (the only 1 s timer it arms): one more
+  -- second moves the clock, and the centre part is neither echoed again nor
+  -- moved.
+  local ticker
+  for _, id in ipairs(mdwui.state.timers) do
+    if H.timers[id] and H.timerDelays[id] == 1 then ticker = H.timers[id] break end
+  end
+  local centerEchoes, centerX, centerW = #M._echoed, M._x, M._w
+  now = now + 1
+  if ticker then ticker() end
+  check(ticker ~= nil and select(2, status()):find("^Connection time: 00:12:54    UI: v") ~= nil
+    and #M._echoed == centerEchoes and M._x == centerX and M._w == centerW,
+    "the 1s ticker moves the clock and leaves the centre part alone")
+  -- That build armed its timers as a live one does; this suite fires them by
+  -- hand, so they go again, and 12c counts only what its own re-runs arm.
+  for id in pairs(H.timers) do
+    if not armedBefore[id] then H.timers[id] = nil end
+  end
+
+  -- A disconnect puts the clock back to zero, as the web client's does, and
+  -- it stays there until the next connection starts it again.
+  H.setWindowWidth(1600)
+  raiseEvent("sysDisconnectionEvent")
+  now = now + 30
+  mdwui.renderTopBar()
+  check(select(2, status()):find("Connection time: 00:00:00", 1, true) == 1,
+    "a disconnect shows a zero connection time: " .. tostring(select(2, status())))
+  raiseEvent("sysConnectionEvent")
+  now = now + 5
+  mdwui.renderTopBar()
+  check(select(2, status()):find("Connection time: 00:00:05", 1, true) == 1,
+    "the next connection starts the clock again: " .. tostring(select(2, status())))
+
+  os.time = realTime
+  mdwui.state.loginAt = savedLoginAt
+  mapper.version = savedMapper
+  H.config.muteMediaGame = savedMute
+  mdwui.renderTopBar()
+end)()
+
+-- 12b3. The time bar (guide 5.13): the web client's #time-bar, two rows above
+-- the game text on an MDW with a header status. Left, the calendar; right,
+-- "Game time:" and "It is now:" with their values in one 5-column slot. It is
+-- hidden until the first Game.Calendar or Game.Clock, game time outlives a
+-- character switch, and a row never wraps: the calendar gives way first, the
+-- game time block never. Its own function, like 12b2: the main chunk is at
+-- Lua 5.1's 200-local cap.
+;(function()
+  local C = mdwui.config.colors
+  local tb = mdw.bars["WillowdaleTime"]
+  local function plain(s) return (s:gsub("<[%d,]+>", "")) end
+  local function raw() return table.concat(tb.console._echoed) end
+  local function rows() return plain(raw()):match("^([^\n]*)\n([^\n]*)$") end
+  local function limit()
+    return mdw.calculateWrap(tb.console:get_width(), mdw.config.contentFontSize) - 1
+  end
+  -- A row as the bar lays it out at its current width: the calendar text, the
+  -- padding, then the block flush right, one column short of the wrap.
+  local function row(left, block) return left .. string.rep(" ", limit() - #left - #block) .. block end
+  local date = "Wanderday, the 3rd of Thalrunmire (the 6th mire)"
+  local short = "Wanderday, the 3rd of Thalrunmire"
+  local era = "Turning 312 of the New Growth"
+  local function calendar(fields)
+    local cal = { phase = "Day", day_name = "Wanderday", day = 3, week = 1, mire = "Thalrunmire",
+      mire_num = 6, turning = 312, age = "New Growth" }
+    for k, v in pairs(fields or {}) do cal[k] = v end
+    gmcp.Game = gmcp.Game or {}
+    gmcp.Game.Calendar = cal
+    raiseEvent("gmcp.Game.Calendar")
+  end
+  local function clock(time)
+    gmcp.Game = gmcp.Game or {}
+    gmcp.Game.Clock = { time = time }
+    raiseEvent("gmcp.Game.Clock")
+  end
+
+  check(tb ~= nil and tb.edge == "top" and tb.lines == 2 and tb.owner == mdwui.packageName,
+    "an MDW with a header status gets the time bar: two rows above the game text, stamped as ours")
+  check(tb.visible == false and not tb.container._shown and mdw.barsHeight("top") == 0
+    and #tb.console._echoed == 0,
+    "hidden, and empty, before any game time has arrived this session")
+
+  -- The character list after a login screen: Engine.Reset and a session with
+  -- no game time yet. Payloads the web client would ignore change nothing.
+  raiseEvent("gmcp.Engine.Reset")
+  gmcp.Game = { Calendar = { day_name = "Wanderday", day = 3, mire = "Thalrunmire", mire_num = 6,
+    turning = 312, age = "New Growth" }, Clock = {} }
+  raiseEvent("gmcp.Game.Calendar")
+  raiseEvent("gmcp.Game.Clock")
+  check(tb.visible == false and mdw.barsHeight("top") == 0 and mdwui.state.timeCalendar == nil
+    and mdwui.state.timeClock == nil,
+    "a calendar without a phase, or a clock without a time, shows nothing and is not kept")
+
+  -- The Connection panel's first-run corner, placed as buildUI places it:
+  -- before any game time, so under the header with the bar still hidden.
+  local conn = mdw.widgets[mdw.widgets["Connection"].stackId]
+  local connWas = { conn.container:get_x(), conn.container:get_y(), conn.anchorX, conn.anchorY }
+  mdw.floatWidget("Connection", { anchor = "topright", margin = mdw.config.floatSnapInset })
+  local connY = conn.container:get_y()
+
+  -- The login batch: the calendar first, as the server sends it.
+  local topBefore = H.borderTop
+  calendar()
+  check(tb.visible and tb.container._shown and tb.height == mdw.barHeightForLines(2)
+    and mdw.barsHeight("top") == tb.height and H.borderTop == topBefore + tb.height,
+    "the first calendar shows the bar, and the game text gives up two content-font rows for it")
+  check(conn.anchorY == "top" and conn.container:get_y() == connY + tb.height,
+    "and MDW carries the Connection panel down with the edge it sits on, clear of the bar")
+  conn.container:move(connWas[1], connWas[2])
+  conn.anchorX, conn.anchorY = connWas[3], connWas[4]
+  mdw.hideWidget("Connection")
+  check(tb.console._h >= 2 * mdw.charHeightEstimate(mdw.config.contentFontSize),
+    "its console is tall enough for both rows")
+  local r1, r2 = rows()
+  check(r1 == row(date, "Game time:      ") and r2 == row(era, "It is now:  Day "),
+    "the calendar on the left, and the labels flush right with an empty time slot until a clock comes: "
+    .. tostring(r1) .. " | " .. tostring(r2))
+  clock("07:05")
+  r1 = rows()
+  check(r1 == row(date, "Game time: 07:05"), "Game.Clock fills the slot: " .. tostring(r1))
+  clock("18:42:09")
+  r1 = rows()
+  check(r1 == row(date, "Game time: 18:42"), "an HH:MM:SS clock shows as HH:MM")
+  check(raw():sub(1, #C.charLabel + 2 + #date) == "<" .. C.charLabel .. ">" .. date
+    and raw():find("<" .. C.charLabel .. ">Game time: <" .. C.charGold .. ">18:42", 1, true) ~= nil
+    and raw():find("<" .. C.charLabel .. ">It is now: <" .. C.phaseDay .. "> Day ", 1, true) ~= nil,
+    "the web client's colours: the calendar and the labels gray, the time gold, the phase its own")
+
+  -- A clock push that moves nothing on screen is not painted again.
+  local clears = tb.console._clears or 0
+  clock("18:42")
+  clock("18:42:30")
+  calendar()
+  check((tb.console._clears or 0) == clears, "an unchanged time and calendar repaint nothing")
+  clock("18:43")
+  check((tb.console._clears or 0) == clears + 1 and rows() == row(date, "Game time: 18:43"),
+    "a new minute repaints once")
+
+  -- The four phases, each in its colour, centred in the slot under the time.
+  for _, p in ipairs({ { "Dawn", "Dawn ", "phaseDawn" }, { "Day", " Day ", "phaseDay" },
+    { "Dusk", "Dusk ", "phaseDusk" }, { "Night", "Night", "phaseNight" } }) do
+    calendar({ phase = p[1] })
+    local _, second = rows()
+    check(second == row(era, "It is now: " .. p[2])
+      and raw():find("<" .. C[p[3]] .. ">" .. p[2], 1, true) ~= nil,
+      p[1] .. " is " .. C[p[3]] .. ", in the slot under the time: " .. tostring(second))
+  end
+  -- A phase the web client has no class for keeps the bar's gray, and a
+  -- longer one widens both slots, so the labels still share a column.
+  calendar({ phase = "Eclipse" })
+  r1, r2 = rows()
+  check(r1:sub(-18) == "Game time:  18:43 " and r2:sub(-18) == "It is now: Eclipse"
+    and #r1 == limit() and #r2 == limit()
+    and raw():find("<" .. C.charLabel .. ">Eclipse", 1, true) ~= nil,
+    "an unknown phase is gray, and both slots widen to it")
+  -- A calendar without a phase is skipped whole: the date it carries is not
+  -- taken either.
+  calendar({ phase = "Night" })
+  calendar({ phase = false, day = 4 })
+  r1, r2 = rows()
+  check(r1 == row(date, "Game time: 18:43") and r2 == row(era, "It is now: Night"),
+    "a calendar without a phase changes nothing")
+
+  -- The web client's ordinal(): teens take "th", and so does the 11th of
+  -- any hundred.
+  local bad
+  for _, o in ipairs({ { 1, "1st" }, { 2, "2nd" }, { 3, "3rd" }, { 4, "4th" }, { 11, "11th" },
+    { 12, "12th" }, { 13, "13th" }, { 21, "21st" }, { 22, "22nd" }, { 111, "111th" } }) do
+    calendar({ phase = "Night", day = o[1], mire_num = o[1] })
+    local want = "Wanderday, the " .. o[2] .. " of Thalrunmire (the " .. o[2] .. " mire)"
+    if (rows()) ~= row(want, "Game time: 18:43") then bad = o[2] .. ": " .. tostring((rows())) break end
+  end
+  check(bad == nil, "ordinals: 1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 111th" .. (bad and (" - " .. bad) or ""))
+  calendar({ phase = "Night" })
+
+  -- Narrow bars: the calendar gives way first, the date's "(the Nth mire)"
+  -- before any cut, and the game time block never shrinks for it. Below the
+  -- block's own width the block is cut rather than wrapped. Widths come from
+  -- the strings.
+  local cw = calcFontSize(mdw.config.contentFontSize)
+  local function at(cols)
+    tb.console:resize(math.ceil((cols + 0.5) * cw), nil)
+    if mdw.calculateWrap(tb.console:get_width(), mdw.config.contentFontSize) ~= cols then
+      error("FAIL - could not size the time bar to " .. cols .. " columns", 2)
+    end
+    mdwui.renderTimeBar()
+    return rows()
+  end
+  local block1, block2 = "Game time: 18:43", "It is now: Night"
+  local function expect(texts, block, lim)
+    if lim <= #block then return block:sub(1, math.max(0, lim)) end
+    local room, left = lim - #block - 4, ""
+    for _, t in ipairs(texts) do if #t <= room then left = t break end end
+    if left == "" and room > 0 then left = texts[#texts]:sub(1, room) end
+    return left .. string.rep(" ", lim - #left - #block) .. block
+  end
+  r1 = at(#date + 4 + #block1 + 1)
+  check(r1 == row(date, block1), "the whole date while it fits")
+  r1, r2 = at(#date + 4 + #block1)
+  check(r1 == row(short, block1) and r2 == row(era, block2),
+    "one column short, the mire number goes first, and the other row keeps its text")
+  r1 = at(#short + 4 + #block1)
+  check(r1 == row(short:sub(1, #short - 1), block1) and r1:sub(-#block1) == block1,
+    "then the date is cut, the game time whole and flush right")
+  local sweepBad
+  for cols = 0, 130 do
+    local a, b = at(cols)
+    local lim = cols - 1
+    if not (a and b) then
+      sweepBad = cols .. " columns: the bar has more or fewer than two rows"
+    elseif #a > math.max(0, lim) or #b > math.max(0, lim) then
+      sweepBad = cols .. " columns: a row reaches the wrap"
+    elseif a ~= expect({ date, short }, block1, lim) or b ~= expect({ era }, block2, lim) then
+      sweepBad = cols .. " columns: '" .. a .. "' | '" .. b .. "'"
+    elseif lim >= #block1 and (a:sub(-#block1) ~= block1 or b:sub(-#block2) ~= block2) then
+      sweepBad = cols .. " columns: the game time block was shortened while it fits"
+    end
+    if sweepBad then break end
+  end
+  check(sweepBad == nil, "at every width from 0 to 130 columns both rows fit, the calendar giving way first"
+    .. (sweepBad and (" - " .. sweepBad) or ""))
+  mdw.layoutBars() -- the real width back, through the bar's reflow
+  r1 = rows()
+  check(r1 == row(date, block1), "a layout pass repaints the bar at the width it gives it")
+
+  -- A live sidebar drag re-lays the bar on every move, and its reflow paints
+  -- it at the new width there and then.
+  local dock = mdw.config.leftDockWidth
+  mdw.splitterDrag.active = true
+  mdw.applyDockWidth("left", dock + 30)
+  mdw.splitterDrag.active = false
+  r1, r2 = rows()
+  check(#r1 == limit() and r1 == row(date, block1) and r2 == row(era, block2),
+    "a sidebar drag repaints the bar at the new width on every move")
+  mdw.applyDockWidth("left", dock)
+
+  -- A family change with a taller line box: MDW regrows the bar and the game
+  -- text gives up the difference. The stub measures every family alike, so a
+  -- taller one is stood in for the length of the check, with MDW's metric
+  -- caches emptied on both sides of it.
+  local metric = calcFontSize
+  calcFontSize = function(size, family)
+    if family == "Bitstream Vera Sans Mono" then return size * 0.6, size * 1.6 end
+    return metric(size, family)
+  end
+  mdw._charHeightCache, mdw._charWidthCache = {}, {}
+  local shortH = tb.height
+  H.availableFonts["Fira Code Willowdale"] = nil
+  mdw.revalidateFontFamily()
+  check(mdw.config.effectiveFontFamily == "Bitstream Vera Sans Mono" and tb.height > shortH
+    and tb.height == mdw.barHeightForLines(2) and mdw.barsHeight("top") == tb.height
+    and tb.console._h >= 2 * mdw.charHeightEstimate(mdw.config.contentFontSize),
+    "a font change regrows the bar, and both rows still fit")
+  H.availableFonts["Fira Code Willowdale"] = true
+  mdw.revalidateFontFamily()
+  calcFontSize = metric
+  mdw._charHeightCache, mdw._charWidthCache = {}, {}
+  mdw.layoutBars()
+  check(tb.height == shortH and mdw.barsHeight("top") == shortH, "and shrinks back with the font")
+
+  -- Game time belongs to the game, not the character: a character switch
+  -- (Engine.Reset wipes gmcp) and a dropped connection leave it standing,
+  -- unrepainted, as the web client leaves its bar.
+  local fixture, loginAt = gmcp, mdwui.state.loginAt
+  clears = tb.console._clears or 0
+  r1, r2 = rows()
+  raiseEvent("gmcp.Engine.Reset")
+  mdw.layoutBars()
+  raiseEvent("sysDisconnectionEvent")
+  local a, b = rows()
+  check(tb.visible and a == r1 and b == r2 and (tb.console._clears or 0) == clears,
+    "Engine.Reset, a layout pass after it and a disconnect leave the bar as it was, unrepainted")
+  gmcp, mdwui.state.loginAt = fixture, loginAt
+  mdwui.renderTopBar()
+
+  -- The header row is the top bar's still: the time bar adds a row below the
+  -- header, it does not take the header's text.
+  check(mdw.bars["WillowdaleTop"] == nil and mdw.headerStatus.owner == mdwui.packageName
+    and mdw.headerStatus.right:find("Connection time: ", 1, true) ~= nil,
+    "the header row keeps the connection time and versions")
+end)()
 
 -- 12c. Our own scripts re-run mid-session (editor save): mdwui.state is
 -- preserved across re-runs, so buildUI's killAllTimers can still see the
@@ -4889,6 +5379,16 @@ check(mdw.isSetUp and mdw.widgets["Combat"] ~= nil
   and mdw.widgets["Comm"].tabsByName["Global"] ~= nil,
   "the UI built itself from its seeds when MDW landed, with nothing to activate")
 check(io.exists(mdwPath) == false, "and the downloaded MDW package is cleaned up once it lands")
+-- The swap's teardown took the time bar with every other bar; the build that
+-- followed puts it back at once with the game time 12b3 left, as the web
+-- client keeps its bar across a reload of the page's scripts.
+check(mdw.bars["WillowdaleTime"] ~= nil and mdw.bars["WillowdaleTime"].visible ~= false
+  and mdw.barsHeight("top") == mdw.bars["WillowdaleTime"].height
+  and table.concat(mdw.bars["WillowdaleTime"].console._echoed)
+    :find("Game time: <" .. mdwui.config.colors.charGold .. ">18:43", 1, true) ~= nil
+  and table.concat(mdw.bars["WillowdaleTime"].console._echoed)
+    :find("It is now: <" .. mdwui.config.colors.phaseNight .. ">Night", 1, true) ~= nil,
+  "the time bar is back above the game text after the MDW swap, with the game time it had")
 
 -- 12e. The typeface is asserted AFTER the build, not during it. Mudlet
 -- registers a package's TTF with Qt separately from running that package's
@@ -4975,6 +5475,9 @@ check(held.widgets and held.widgets["Quests"] and held.widgets["Quests"].stackId
   "an ordinary uninstall leaves the saved layout intact - an UPDATE fires one too")
 check(held.widgets["Combat"].fontAdjust == wantFont and held.widgets["Forage"].visible == false,
   "with every per-widget choice still in it")
+check(mdw.bars["WillowdaleTime"] == nil and H.labels["MDW_Bar_WillowdaleTime_Bg"] == nil
+  and mdw.barsHeight("top") == 0,
+  "the uninstall half of an update takes the time bar away")
 
 for _, name in ipairs(UI_ORDER) do
   assert(pcall(dofile, "src/scripts/" .. name .. ".lua"), "failed reloading " .. name)
@@ -4988,6 +5491,9 @@ check(table.concat(mdw.widgets["MDWUI_Status"].members, ","):find("Quests", 1, t
 check(mdw.widgets["Combat"].fontAdjust == wantFont, "with their per-widget font size")
 check(mdw.widgets["Forage"].visible == false, "and the widget they closed still closed")
 check(mdw.config.leftDockWidth == 333, "and the sidebar width they set")
+check(mdw.bars["WillowdaleTime"] ~= nil and mdw.bars["WillowdaleTime"].visible ~= false
+  and table.concat(mdw.bars["WillowdaleTime"].console._echoed):find("18:43", 1, true) ~= nil,
+  "and the install half brings the time bar back, game time and all")
 -- The fourth guard of the same kind as section 12f's three: `created` is true
 -- again after a reinstall (the widget really is new), so the first-run float
 -- has to defer to the restore's own marker or it re-anchors the panel - and
@@ -5013,6 +5519,14 @@ mdw.showContextMenu("stale actions", { { label = "Noop", onClick = function() en
 -- The console is in OUR font going in, which is the whole point of the check
 -- below: this package ships that family.
 check(H.mainFont == "Fira Code Willowdale", "the console is in our font before the uninstall")
+-- A character named, so the "Playing as" group stands in the middle of the
+-- header row too and the uninstall has all of the top bar's text to withdraw.
+gmcp.Char = gmcp.Char or {}
+gmcp.Char.Info = { name = "Morquin", level = 4, class = "weaver" }
+mdwui.renderTopBar()
+check(mdw.headerStatus.right ~= nil and H.labels["MDW_HeaderStatusRight"]._shown
+  and mdw.headerStatus.center ~= nil and H.labels["MDW_HeaderStatusCenter"]._shown,
+  "the top bar is in the header row going in")
 raiseEvent("sysUninstallPackage", mdwui.packageName)
 -- Mudlet unloads a package's fonts when it uninstalls it, then checks whether
 -- the profile's display font still exists and warns the player if it does not.
@@ -5031,6 +5545,16 @@ check(mdw.onTeardown[mdwui.packageName] == nil, "onTeardown registration removed
 check(mdw.gamePackages[mdwui.packageName] == nil, "co-removal registration removed")
 check(mdw.bars["WillowdaleTop"] == nil and H.labels["MDW_Bar_WillowdaleTop_Bg"] == nil,
   "top bar removed on uninstall")
+check(mdw.bars["WillowdaleTime"] == nil and H.labels["MDW_Bar_WillowdaleTime_Bg"] == nil
+  and mdw.barsHeight("top") == 0,
+  "time bar removed on uninstall, with nothing left reserved above the game text")
+-- mdw.headerStatus survives MDW's teardowns by design, so text left there
+-- would sit in the header with a clock nothing moves.
+check(mdw.headerStatus.left == nil and mdw.headerStatus.center == nil
+  and mdw.headerStatus.right == nil and mdw.headerStatus.owner == nil
+  and not H.labels["MDW_HeaderStatusLeft"]._shown and not H.labels["MDW_HeaderStatusCenter"]._shown
+  and not H.labels["MDW_HeaderStatusRight"]._shown,
+  "and its text withdrawn from the header row")
 check(H.labels["MDW_PromptGauge_hp_back"] == nil and mdw.promptGaugeDefs == nil,
   "prompt-gauge declaration withdrawn on uninstall")
 check(H.labels["MDW_PromptBarMenuBtn"] == nil and mdw.promptBarMenuItems == nil,

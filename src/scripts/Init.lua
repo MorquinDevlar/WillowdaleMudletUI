@@ -140,6 +140,102 @@ local function cutRuns(runs, width)
   return out
 end
 
+--- The three package versions as run lists, in the order the top bar sheds
+-- them from the right. Only the package name carries its hue; the "v" is dim
+-- and the version itself is the same body text as the clock's digits, so the
+-- versions read as three colored labels over one uniform kind of number.
+-- Read at render time with guarded lookups, so no package needs the others.
+local function versionRuns(C)
+  return {
+    { { C.verUI, "UI: " }, { C.dim, "v" }, { C.text, tostring(mdwui.version) } },
+    { { C.verMDW, "MDW: " }, { C.dim, "v" }, { C.text, tostring((mdw and mdw.version) or "-") } },
+    -- The mapper clears its version when it is uninstalled, so a missing
+    -- version is a missing mapper, and the bar says so in words.
+    (mapper and mapper.version)
+      and { { C.verMapper, "Mapper: " }, { C.dim, "v" }, { C.text, tostring(mapper.version) } }
+      or { { C.verMapper, "Mapper: " }, { C.dim, "not installed" } },
+  }
+end
+
+--- The first `count` versions, one space apart.
+local function versionGroup(versions, count)
+  local group = {}
+  for i = 1, count do
+    if i > 1 then group[#group + 1] = { false, " " } end
+    for _, run in ipairs(versions[i]) do group[#group + 1] = run end
+  end
+  return group
+end
+
+--- Whether MDW carries a status line in its header bar, and the two-row
+-- chrome bar the time bar needs (mdw.barHeightForLines, createBar's `lines`).
+-- With both, the top bar renders in the header row and the time bar stands
+-- above the game text; without them it is the WillowdaleTop chrome bar, so
+-- an older MDW (the minimum this package needs has neither) keeps the strip
+-- it always had.
+local function headerStatusAvailable()
+  return mdw and mdw.setHeaderStatus ~= nil and mdw.headerStatusColumns ~= nil
+    and mdw.barHeightForLines ~= nil
+end
+
+--- A Char.Info field worth showing: a name, class or level the server sent,
+-- not an absent one or the userdata sentinel an older server's JSON null
+-- decodes to.
+local function charInfoValue(v)
+  return (type(v) == "string" and v ~= "") or type(v) == "number"
+end
+
+--- The top bar in MDW's header row, after the last menu button: the web
+-- client's toolbar, "Playing as: Morquin, Lvl. 4, Weaver" in the middle of
+-- the row and "Connection time: 00:12:53" then the versions flush right, as
+-- MDW's centre and right parts. MDW places them, slides the centre part aside
+-- when the middle of the window would bring it too close to the buttons or to
+-- the right part, and hides a part that does not fit; this picks the richest
+-- text that fits mdw.headerStatusColumns(), so the player loses pieces, not
+-- parts. The order is the strip's, the versions first, one at a time from the
+-- right, then the "Playing as" group, then the "Connection time: " label,
+-- which leaves the bare clock. MDW's test is the same sum against the same
+-- count (the centre part's columns and the right part's together), so MDW
+-- shows every part this sends except a bare clock longer than the count.
+local function renderHeaderStatus()
+  local C = mdwui.config.colors
+  local info = mdwui.tbl(gmcp and gmcp.Char and gmcp.Char.Info)
+  local secs = math.max(0, os.time() - (mdwui.state.loginAt or os.time()))
+  local clock = { { C.toolbar, string.format("%02d:%02d:%02d",
+    math.floor(secs / 3600), math.floor(secs / 60) % 60, secs % 60) } }
+  local session = joinRuns({ { C.toolbar, "Connection time: " } }, clock)
+
+  -- Empty until Char.Info names a character; level and class each join only
+  -- once the server has sent them, as the web client's toolbar does.
+  local identity = {}
+  if charInfoValue(info.name) then
+    local who = tostring(info.name)
+    if charInfoValue(info.level) then who = who .. ", Lvl. " .. tostring(info.level) end
+    if charInfoValue(info.class) then who = who .. ", " .. mdwui.titleCase(info.class) end
+    identity = { { C.charGold, "Playing as: " }, { C.toolbar, who } }
+  end
+
+  local cols = mdw.headerStatusColumns()
+  local versions = versionRuns(C)
+  local center, right
+  for count = #versions, 0, -1 do
+    local candidate = session
+    if count > 0 then
+      candidate = joinRuns(session, { { false, "    " } }, versionGroup(versions, count))
+    end
+    if runsWidth(identity) + runsWidth(candidate) <= cols then
+      center, right = identity, candidate
+      break
+    end
+  end
+  if not right then
+    -- The bare clock is sent even when it does not fit: MDW hides it then,
+    -- and a status that is never cleared keeps this package's stamp.
+    right = runsWidth(session) <= cols and session or clock
+  end
+  mdw.setHeaderStatus({ center = center and runsDecho(center) or nil, right = runsDecho(right) })
+end
+
 --- The top chrome bar: session and identity strip between the header and the
 -- main console, split left/right. Left is who you are (Char.Info name,
 -- class and level) plus the connection timer counting up from
@@ -164,7 +260,12 @@ end
 --
 -- It is also the bar's reflow, run on every mouse move of a sidebar drag, and
 -- the 1s ticker's repaint: a pure repaint from state, nothing kept or sent.
+--
+-- On an MDW with a header status the same content goes to the header row
+-- instead (renderHeaderStatus) and there is no bar; every caller of this one
+-- function reaches whichever of the two the running MDW has.
 function mdwui.renderTopBar()
+  if headerStatusAvailable() then return renderHeaderStatus() end
   local bar = mdw and mdw.bars and mdw.bars["WillowdaleTop"]
   if not (bar and bar.console) then return end
   local C = mdwui.config.colors
@@ -188,24 +289,12 @@ function mdwui.renderTopBar()
     { C.charLabel, "Lvl. " }, { C.text, lvl .. "    " },
   }
   local session = joinRuns(identity, { { C.charLabel, "Con. Time: " } }, clock)
-  -- Only the package name carries its hue; the "v" is dim and the version
-  -- itself is the same body text as the clock's digits, so the strip reads
-  -- as three colored labels over one uniform kind of number.
-  local versions = {
-    { { C.verUI, "UI " }, { C.dim, "v" }, { C.text, tostring(mdwui.version) } },
-    { { C.verMDW, "MDW " }, { C.dim, "v" }, { C.text, tostring((mdw and mdw.version) or "-") } },
-    { { C.verMapper, "Mapper " }, { C.dim, "v" },
-      { C.text, tostring((mapper and mapper.version) or "-") } },
-  }
+  local versions = versionRuns(C)
 
   local limit = cols - 1
   local line
   for count = #versions, 1, -1 do
-    local group = {}
-    for i = 1, count do
-      if i > 1 then group[#group + 1] = { false, " " } end
-      for _, run in ipairs(versions[i]) do group[#group + 1] = run end
-    end
+    local group = versionGroup(versions, count)
     local gap = limit - runsWidth(session) - runsWidth(group)
     if gap >= 4 then
       line = joinRuns(session, { { false, string.rep(" ", gap) } }, group)
@@ -221,6 +310,195 @@ function mdwui.renderTopBar()
   end
   bar.console:clear()
   bar.console:decho(runsDecho(line))
+end
+
+---------------------------------------------------------------------------
+-- TIME BAR
+-- The web client's #time-bar (gmcp-ui.js updateTimeBar/updateTimeClock):
+-- the calendar and the game time above the game text, on an MDW with a
+-- header status, where the top bar's own text sits in the header row.
+---------------------------------------------------------------------------
+
+local TIME_BAR = "WillowdaleTime"
+-- The fewest columns between the calendar and the game time block: the
+-- strip's own least gap between its two groups.
+local TIME_GAP = 4
+-- The web client's .time-clock-val: a 5ch slot with the value centred, so the
+-- time and the phase line up under each other ("Night" is the longest).
+local TIME_SLOT = 5
+local ORDINAL_SUFFIX = { "st", "nd", "rd" }
+-- The palette key for each phase, by its lower-cased name: the web client
+-- colours .time-phase-<name> and leaves a name it has no class for in the
+-- bar's gray.
+local PHASE_COLOR = { dawn = "phaseDawn", day = "phaseDay", dusk = "phaseDusk", night = "phaseNight" }
+
+--- The web client's ordinal(): 1st, 2nd, 3rd, 4th, and 11th, 12th, 13th.
+-- Written out rather than ported: the original leans on JavaScript's sign
+-- for the remainder of a negative number, which Lua's % does not share.
+local function ordinal(n)
+  local v = n % 100
+  local suffix = "th"
+  if v < 11 or v > 13 then suffix = ORDINAL_SUFFIX[v % 10] or "th" end
+  return tostring(n) .. suffix
+end
+
+--- A Game.Calendar payload worth showing, copied, or nil. One without a phase
+-- changes nothing at all, as in the web client, whose updateTimeBar returns
+-- before it touches the bar.
+local function acceptCalendar(cal)
+  if type(cal) ~= "table" or type(cal.phase) ~= "string" or cal.phase == "" then return nil end
+  return { phase = cal.phase, day_name = cal.day_name, day = cal.day, mire = cal.mire,
+    mire_num = cal.mire_num, turning = cal.turning, age = cal.age }
+end
+
+--- A Game.Clock payload as HH:MM, or nil. The server sends "HH:MM" (the
+-- 24-hour clock); anything after the minutes is dropped, so the value always
+-- fills the 5-column slot.
+local function acceptClock(clock)
+  local time = type(clock) == "table" and clock.time
+  if type(time) ~= "string" then return nil end
+  local hh, mm = time:match("^(%d%d?):(%d%d)")
+  return hh and string.format("%02d:%s", tonumber(hh), mm) or nil
+end
+
+--- `text` centred in `width` columns, the odd column on the right.
+local function slot(text, width)
+  local before = math.floor((width - #text) / 2)
+  return string.rep(" ", before) .. text .. string.rep(" ", width - #text - before)
+end
+
+--- The calendar's two rows, each as its texts richest first: the date drops
+-- "(the Nth mire)" before anything is cut. A row whose fields are missing is
+-- empty, never "nil" in words.
+local function calendarRows(cal)
+  if not cal then return {}, {} end
+  local date, era = {}, {}
+  local day, mireNum = tonumber(cal.day), tonumber(cal.mire_num)
+  if type(cal.day_name) == "string" and day and type(cal.mire) == "string" then
+    local short = cal.day_name .. ", the " .. ordinal(day) .. " of " .. cal.mire
+    date = mireNum and { short .. " (the " .. ordinal(mireNum) .. " mire)", short } or { short }
+  end
+  if tonumber(cal.turning) and type(cal.age) == "string" then
+    era = { "Turning " .. tostring(cal.turning) .. " of the " .. cal.age }
+  end
+  return date, era
+end
+
+--- One row at `limit` columns: the richest calendar text that leaves
+-- TIME_GAP columns before the game time block, the last one cut when none
+-- does, and the block flush right. The block is never shortened to make room
+-- for the calendar; only a bar narrower than the block itself cuts it, so a
+-- row never wraps.
+local function timeRow(texts, block, limit)
+  local blockWidth = runsWidth(block)
+  if blockWidth >= limit then return cutRuns(block, math.max(0, limit)) end
+  local room = limit - blockWidth - TIME_GAP
+  local left = ""
+  for _, text in ipairs(texts) do
+    if #text <= room then left = text break end
+  end
+  if left == "" and #texts > 0 and room > 0 then left = texts[#texts]:sub(1, room) end
+  local C = mdwui.config.colors
+  return joinRuns(left ~= "" and { { C.charLabel, left } } or {},
+    { { false, string.rep(" ", limit - #left - blockWidth) } }, block)
+end
+
+--- The time bar: two rows above the game text, as the web client's. Left,
+-- the calendar in the bar's gray; right, flush to the edge, "Game time:" and
+-- "It is now:" with their values in one slot, so the labels and the values
+-- line up under each other. Every row stays one column short of the
+-- console's wrap: a MiniConsole shows only its last lines, so a row that
+-- wrapped would push the date out of sight.
+--
+-- The bar's reflow (MDW calls it after every resize of the bar, live drags
+-- and font changes included) and the Game.Calendar/Game.Clock repaint. It
+-- paints from mdwui.state, not gmcp (see captureGameTime), and leaves the
+-- console alone when the text it would write is what is already there: a
+-- Game.Clock that moves nothing on screen is not painted again.
+function mdwui.renderTimeBar()
+  local bar = mdw and mdw.bars and mdw.bars[TIME_BAR]
+  -- A hidden bar is left empty: MDW lays it out and calls this again when it
+  -- is shown, at the width it then has.
+  if not (bar and bar.console) or bar.visible == false then return end
+  local C = mdwui.config.colors
+  local cal, clock = mdwui.state.timeCalendar, mdwui.state.timeClock or ""
+  local phase = cal and cal.phase or ""
+  -- One slot width for both values, so a phase longer than the slot still
+  -- leaves the two labels in one column.
+  local width = math.max(TIME_SLOT, #clock, #phase)
+  local timeBlock = { { C.charLabel, "Game time: " }, { C.charGold, slot(clock, width) } }
+  local phaseBlock = { { C.charLabel, "It is now: " },
+    { C[PHASE_COLOR[phase:lower()]] or C.charLabel, slot(phase, width) } }
+  local date, era = calendarRows(cal)
+  local limit = (mdw.calculateWrap and bar.console.get_width
+    and mdw.calculateWrap(bar.console:get_width(), mdw.config.contentFontSize) or 0) - 1
+  local text = runsDecho(timeRow(date, timeBlock, limit)) .. "\n"
+    .. runsDecho(timeRow(era, phaseBlock, limit))
+  if text == mdwui.state.timeBarText and bar.console == mdwui.state.timeBarConsole then return end
+  mdwui.state.timeBarText, mdwui.state.timeBarConsole = text, bar.console
+  bar.console:clear()
+  bar.console:decho(text)
+end
+
+--- Copy the game time in gmcp into mdwui.state, which is what the bar
+-- paints from. Not gmcp itself: Engine.Reset wipes the gmcp table at every
+-- login, game time is the same for the next character, and a bar painted
+-- from gmcp would go blank until the login batch's own Game.Calendar and
+-- Game.Clock.
+-- A payload not worth showing leaves the last good value standing.
+local function captureGameTime(calendar, clock)
+  local game = mdwui.tbl(gmcp and gmcp.Game)
+  local cal = calendar and acceptCalendar(game.Calendar)
+  local time = clock and acceptClock(game.Clock)
+  if cal then mdwui.state.timeCalendar = cal end
+  if time then mdwui.state.timeClock = time end
+  return (cal or time) ~= nil
+end
+
+--- Whether the time bar has anything to show: the first Game.Calendar or
+-- Game.Clock this session.
+local function timeKnown()
+  return mdwui.state.timeCalendar ~= nil or mdwui.state.timeClock ~= nil
+end
+
+--- Repaint the time bar, showing it first if this is the first game time it
+-- has had. Shown through MDW, which reserves its strip above the game text
+-- and lays it out; that layout pass paints it through the reflow.
+local function showGameTime()
+  local bar = mdw and mdw.bars and mdw.bars[TIME_BAR]
+  if bar and bar.visible == false and timeKnown() and mdw.setBarVisible then
+    mdw.setBarVisible(TIME_BAR, true)
+  else
+    mdwui.renderTimeBar()
+  end
+end
+
+--- Game.Calendar (guide 5.13): the login batch, a request, and each phase
+-- change of the day.
+function mdwui.onGameCalendar()
+  if captureGameTime(true, false) then showGameTime() end
+end
+
+--- Game.Clock (guide 5.13): the login batch, a request, and every third beat.
+function mdwui.onGameClock()
+  if captureGameTime(false, true) then showGameTime() end
+end
+
+--- The time bar for this build, on the header-status path. Hidden until the
+-- first Game.Calendar or Game.Clock, like the web client's, so the login
+-- screen and the character list have nothing standing above them; and
+-- what an earlier build in this session (or an MDW rebuild) already knew is
+-- shown at once, since game time is the same for every character.
+local function buildTimeBar()
+  captureGameTime(true, true)
+  -- Two rows sized in lines of the content font (MDW's `lines`), so the bar
+  -- follows a font change; a pixel height would not. reflow is the repaint
+  -- MDW calls after every resize of the bar.
+  local bar = mdw.createBar({ name = TIME_BAR, edge = "top", console = true, lines = 2,
+    visible = timeKnown(), reflow = mdwui.renderTimeBar })
+  -- createBar hands back the bar an earlier build made untouched, hidden or
+  -- not, so the first data may have arrived since.
+  if bar.visible == false and timeKnown() then mdw.setBarVisible(TIME_BAR, true) end
 end
 
 --- Repaint every surface from whatever the gmcp table already holds. Used at
@@ -239,6 +517,7 @@ function mdwui.renderAll()
   mdwui.renderJournal()
   mdwui.renderConnection()
   mdwui.renderTopBar()
+  mdwui.renderTimeBar()
   mdwui.updatePromptBar()
   mdwui.updatePromptGauges()
   mdwui.onCommHistory()
@@ -477,18 +756,35 @@ function mdwui.buildUI()
   -- Guarded like every cross-module call at build time; one line, once per
   -- session (announceCommands remembers).
   if mdwui.announceCommands then mdwui.announceCommands() end
-  -- Top chrome bar: session/identity/version strip. Unguarded - the version
-  -- gate at the top of buildUI guarantees the MDW 0.4 createBar API. loginAt
-  -- starts the connection timer, and is seeded here as a fallback for
-  -- mid-session installs - the real value comes from sysConnectionEvent.
-  mdwui.state.loginAt = mdwui.state.loginAt or os.time()
-  -- reflow (MDW 0.9.1) is what makes the strip follow a drag live, the way
-  -- panel content does: MDW resizes the bar console and then calls this back,
-  -- so the right-aligned version group re-pads at the new wrap width on every
-  -- mouse move rather than a tick later. It also paints the bar here, before
-  -- any GMCP has to arrive.
-  mdw.createBar({ name = "WillowdaleTop", edge = "top", console = true,
-    reflow = mdwui.renderTopBar })
+  -- The top bar: identity, connection timer and versions. loginAt starts the
+  -- connection timer, and is seeded here as a fallback for mid-session
+  -- installs - the real value comes from sysConnectionEvent. It is false
+  -- while there is no connection, and the clock then shows zero, so only a
+  -- loginAt that was never set is seeded: from now when Mudlet is connected,
+  -- and as false when it is not.
+  if mdwui.state.loginAt == nil then
+    local connected = true
+    if getConnectionInfo then connected = select(3, getConnectionInfo()) ~= false end
+    mdwui.state.loginAt = connected and os.time() or false
+  end
+  if headerStatusAvailable() then
+    -- An MDW with a header status carries it in the header row, after the
+    -- menu buttons, and the row above the game text is the web client's time
+    -- bar instead. A strip an earlier build in this session left behind goes;
+    -- renderAll below paints the header.
+    mdw.removeBar("WillowdaleTop")
+    buildTimeBar()
+  else
+    -- Otherwise the WillowdaleTop chrome bar. Unguarded - the version gate at
+    -- the top of buildUI guarantees the MDW 0.4 createBar API. reflow (MDW
+    -- 0.9.1) is what makes the strip follow a drag live, the way panel
+    -- content does: MDW resizes the bar console and then calls this back, so
+    -- the right-aligned version group re-pads at the new wrap width on every
+    -- mouse move rather than a tick later. It also paints the bar here,
+    -- before any GMCP has to arrive.
+    mdw.createBar({ name = "WillowdaleTop", edge = "top", console = true,
+      reflow = mdwui.renderTopBar })
+  end
 
   -- The Connection panel's first run: float it in the top-right corner at a
   -- size its content fits, then close it. All of it is first-run only (the
@@ -501,10 +797,13 @@ function mdwui.buildUI()
   -- Floating rather than docked because it is a readout a player glances at
   -- and closes again, not a panel that earns a permanent slice of a sidebar.
   --
-  -- AFTER createBar, not with the other first-run defaults above: the anchor
-  -- is measured from the main console area, and the top chrome bar is part of
-  -- what defines it. Placed a moment earlier, the panel would sit a bar's
-  -- height too high and end up under it.
+  -- AFTER the top bar, not with the other first-run defaults above: the
+  -- anchor is measured from the main console area, and the bar above the
+  -- game text (the WillowdaleTop strip, or the time bar on an MDW with a
+  -- header status) is part of what defines it. Placed a moment earlier, the
+  -- panel would sit a bar's height too high and end up under it. A time bar
+  -- still hidden takes no room yet, and MDW carries the panel down with the
+  -- edge it is attached to when the bar appears.
   --
   -- Placed, sized, then placed again - the anchor is computed from the box's
   -- current size, so the resize has to happen between the two.
@@ -538,8 +837,11 @@ function mdwui.buildUI()
   end
 
   -- Paint from cached data, then ask the server for everything fresh. The
-  -- full payload includes Comm.History (guide 8.22); Client.Map wakes the
-  -- native mapper feed - never a Map.Nearby reimplementation (guide 5.12).
+  -- full payload includes Comm.History (guide 8.22) and the whole Game
+  -- namespace, Game.Calendar and Game.Clock among it, so a mid-session
+  -- install or a rebuild has the time bar's data without asking for those two
+  -- by name; Client.Map wakes the native mapper feed - never a Map.Nearby
+  -- reimplementation (guide 5.12).
   mdwui.renderAll()
   mdwui.requestFullPayload()
   mdwui.request("Client.Map")
@@ -548,8 +850,9 @@ function mdwui.buildUI()
   -- server), so a 1s ticker repaints the panel while durations run down - and
   -- only then: permanent affects, or none, read the same every second. The
   -- top bar rides along: its connection clock ticks on the same beat. Resizes
-  -- are NOT this timer's job - the bar's reflow callback repaints it as MDW
-  -- lays it out - but the clock still needs a beat of its own.
+  -- are NOT this timer's job - the bar's reflow callback repaints the strip
+  -- as MDW lays it out, and a window resize repaints the header status - but
+  -- the clock still needs a beat of its own.
   local tid = tempTimer(1, function()
     if mdwui.affectsTicking() then mdwui.renderAffects() end
     mdwui.renderTopBar()
@@ -668,6 +971,12 @@ local handlers = {
   ["gmcp.Game.Music"] = function() mdwui.setupSoundMenu() end,
   ["gmcp.Char.Audio"] = function() mdwui.onCharAudio() end,
 
+  -- The time bar (guide 5.13). Global to the game, not the character, so
+  -- neither Engine.Reset nor a disconnect clears it: the web client leaves its
+  -- bar standing through both, and a character switch must not blank it.
+  ["gmcp.Game.Calendar"] = function() mdwui.onGameCalendar() end,
+  ["gmcp.Game.Clock"] = function() mdwui.onGameClock() end,
+
   -- Connection stats (guide 5.17). Pull-only: this only ever fires as the
   -- answer to a request of ours - the widget's poll, its Refresh row, or
   -- `ui refresh connection`.
@@ -711,10 +1020,21 @@ local handlers = {
     mdwui.state.loginAt = os.time()
     mdwui.renderTopBar()
   end,
+  -- The header status's share of the header row changes with the window's
+  -- width, and the richest text that fits is this package's to pick again.
+  -- MDW lays the parts out on the same event, and either may run first:
+  -- both measure the window itself, not each other. The strip needs nothing
+  -- here, since MDW calls its reflow when it resizes the bar.
+  ["sysWindowResizeEvent"] = function()
+    if headerStatusAvailable() then mdwui.renderTopBar() end
+  end,
   -- A dropped connection may never send the Ended for a fight in progress, so
   -- the fight is forgotten here, or the next one would inherit it. The
   -- summary stays until the next login's Engine.Reset.
   ["sysDisconnectionEvent"] = function()
+    -- The connection clock goes back to zero, as the web client's does.
+    mdwui.state.loginAt = false
+    mdwui.renderTopBar()
     mdwui.resetCombatFx(false)
     mdwui.renderCombat()
     mdwui.updatePromptGauges()

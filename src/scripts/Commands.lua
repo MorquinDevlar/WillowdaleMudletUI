@@ -882,7 +882,7 @@ COMMANDS = {
   { name = "font",
     usage = "ui font [family [<name>]|main|menu|header|prompt|<widget>] [<size>|+n|-n]",
     help = "Show or set font sizes, or the typeface with `ui font family`. Widget sizes are "
-      .. "effective sizes, like the Font Size menu's.",
+      .. "effective sizes, the same numbers you see when you click the gear and then Font Size.",
     run = function(words)
       -- The family is a separate axis from the sizes, and it is MDW 0.5+, so
       -- it answers before getFontSizes is even asked for.
@@ -1532,7 +1532,7 @@ COMMANDS = {
       line(string.format("  <%s>WillowdaleUI %s   MDW %s   Mapper %s", P.name,
         tostring(mdwui.version), tostring((mdw and mdw.version) or "-"),
         -- Guarded, runtime-only lookup: neither package requires the other.
-        tostring((mapper and mapper.version) or "-")))
+        tostring((mapper and mapper.version) or "not installed")))
       line(string.format("  <%s>built <%s>%s   <%s>focused <%s>%s   <%s>layout file <%s>%s",
         P.head, P.text, tostring(mdw.isSetUp and true or false),
         P.head, P.text, mdwui.state.focusWidget
@@ -1779,7 +1779,7 @@ for _, key in ipairs({ "main", "menu", "header", "prompt" }) do
     value = function() return fontSize(key) end }
 end
 LOOK_ROWS[#LOOK_ROWS + 1] = { cmd = "font <widget>", link = "font",
-  opts = "<size>|+n|-n   its effective size, like the Font Size menu" }
+  opts = "<size>|+n|-n   its effective size, as you see it in the gear's Font Size menu" }
 LOOK_ROWS[#LOOK_ROWS + 1] = { cmd = "font family", link = "font family",
   -- Short on purpose: a font family overflows the 10-wide value column and
   -- pushes this row's Options right, so the text has to fit what is left of
@@ -1914,7 +1914,7 @@ function mdwui.renderOverview()
   line(string.format("<%s>WillowdaleUI %s   MDW %s   Mapper %s",
     P.name, tostring(mdwui.version), tostring((mdw and mdw.version) or "-"),
     -- Guarded, runtime-only lookup: neither package requires the other.
-    tostring((mapper and mapper.version) or "-")))
+    tostring((mapper and mapper.version) or "not installed")))
 
   -- Only where things SIT: every sidebar, width, toggle and font that used to
   -- head this block is a row of the table below now.

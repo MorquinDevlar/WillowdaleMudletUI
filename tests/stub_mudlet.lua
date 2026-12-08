@@ -310,6 +310,13 @@ mudlet = {
     ResizeHorizontal = 4, ResizeVertical = 5 },
 }
 function getMainWindowSize() return WIN_W, WIN_H end
+-- A window resize, for a test: an element placed at a negative x follows the
+-- new right edge, as Geyser places it. The test raises sysWindowResizeEvent
+-- itself, as Mudlet does after a resize.
+function H.setWindowWidth(w)
+  WIN_W = w
+  H.winW = w
+end
 function getMousePosition() return 444, 333 end
 function getMudletHomeDir() return H.homeDir end
 function calcFontSize(size) return size * 0.6, size * 1.2 end
@@ -335,7 +342,9 @@ end
 function getFont() return H.mainFont end
 function setBorderLeft() end
 function setBorderRight() end
-function setBorderTop() end
+-- The top border is the room above the game text, which a bar above it takes:
+-- recorded, so a check can see the time bar claim its rows.
+function setBorderTop(px) H.borderTop = px end
 function setBorderBottom() end
 -- The profile's style sheet, as the last setProfileStyleSheet left it.
 H.profileSheet = ""

@@ -30,6 +30,17 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+### Added
+
+- A strip above the game text shows the calendar, the game time and whether it is dawn, day, dusk or night.
+- The bar at the top of the window shows who you are playing, your connection time and the UI, MDW and mapper versions.
+
+### Changed
+
+- `Sidebars`, `Widgets`, `Font Size` and `Theme` are rows in the gear menu at the top left, and each opens beside it.
+- The connection time reads like 00:12:53 and goes back to 00:00:00 when you disconnect.
+- The mapper's version reads "not installed" when the mapper is missing.
+
 ## 0.7.0 - 2026-12-07
 
 ### Added

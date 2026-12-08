@@ -693,6 +693,13 @@ function mdwui.onUninstall(_, package)
   -- handler sees our mdw.gamePackages entry before we clear it below - the
   -- event handler order is not ours to rely on.
   if mdw and mdw.removeBar then mdw.removeBar("WillowdaleTop") end
+  -- ...or, on an MDW with a header status, the top bar's text in the header
+  -- row: mdw.headerStatus survives a teardown like the header menus, so text
+  -- left there would outlive us, with a clock no ticker moves any more. The
+  -- time bar that stands above the game text on that path goes like the
+  -- strip, for the strip's reason.
+  if mdw and mdw.setHeaderStatus then mdw.setHeaderStatus(nil) end
+  if mdw and mdw.removeBar then mdw.removeBar("WillowdaleTime") end
   -- pcall like MDW's own reap: an error part-way through must not leave the
   -- layout-save lock above held for the rest of the session.
   for name in pairs(mdwui.state.widgets) do

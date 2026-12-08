@@ -347,6 +347,17 @@ mdwui.config = {
     verUI       = "92,179,165",  -- this package
     verMDW      = "122,158,199", -- the MDW framework
     verMapper   = "168,123,209", -- the mapper package
+    -- The top bar in MDW's header row takes the web client's toolbar text
+    -- color for the character after "Playing as: " (that label is charGold,
+    -- .charinfo-label) and for the connection time.
+    toolbar     = "153,153,153", -- .toolbar-charinfo / .toolbar-connection-time (#999)
+    -- The time bar above the game text (webclient.css #time-bar): its
+    -- calendar and its two labels are charLabel (#888) and the game time
+    -- charGold (#c4a35a), the same hexes; only the phase has colors of its own.
+    phaseDawn   = "212,160,86",  -- .time-phase-dawn (#d4a056)
+    phaseDay    = "232,208,128", -- .time-phase-day (#e8d080)
+    phaseDusk   = "192,120,64",  -- .time-phase-dusk (#c07840)
+    phaseNight  = "112,144,192", -- .time-phase-night (#7090c0)
 
     -- Group widget (webclient.css .grp-*). The web client carries
     -- leader/aggro on the member card's BORDER, which a row of Qt labels
@@ -403,7 +414,15 @@ mdwui.state = mdwui.state or {
   -- loginAt (runtime): os.time() of the current connection - the start the
   -- top bar's connection timer counts up from; refreshed by
   -- sysConnectionEvent, seeded at build as a fallback for mid-session
-  -- installs.
+  -- installs. false while there is no connection: the clock shows zero.
+  -- timeCalendar / timeClock (Init, runtime): the last Game.Calendar worth
+  -- showing (copied) and the last Game.Clock as HH:MM - what the time bar
+  -- paints from, kept here rather than taken from gmcp because Engine.Reset
+  -- wipes gmcp at every login and game time is the same for the next
+  -- character. nil until the first of them arrives, and the bar stays hidden
+  -- until then. timeBarText / timeBarConsole: what the bar last painted and
+  -- into which console, so a Game.Clock that changes nothing on screen is not
+  -- cleared and echoed again.
   -- hpFillCss / balFillCss / hpTrackCss / aeTrackCss (runtime): the
   -- last-applied prompt-gauge styles - the two fill colours, the HP track
   -- carrying the barrier and the AE track carrying the bound slice - so the

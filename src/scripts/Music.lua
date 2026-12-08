@@ -482,4 +482,9 @@ function mdwui.setupSoundMenu()
     title = "Sound" .. (mdwui.soundMuted() and MUTED_SUFFIX or ""),
     items = soundMenuItems,
   })
+  -- A retitle moves where the header's menu buttons end, and with it the room
+  -- the top bar has in the header row (Init.lua). Repainted here, the top bar
+  -- picks what fits the new room at once instead of on the clock's next beat.
+  -- On the WillowdaleTop strip this is the same repaint the ticker makes.
+  if mdwui.renderTopBar then mdwui.renderTopBar() end
 end

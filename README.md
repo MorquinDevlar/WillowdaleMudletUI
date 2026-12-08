@@ -39,8 +39,8 @@ Left dock                      Center            Right dock
   Quests category holding the full filterable quest list
 - **Communications** - channel tabs (All / Room / Global / Tells / Group) with
   server-side history on load
-Sound is not a widget but a **Sound** menu in the header bar, beside Font Size
-and Theme: a volume slider with Mute next to it, Play, Stop, Prev and Next,
+Sound is not a widget but a **Sound** menu in the header bar, after the gear:
+a volume slider with Mute next to it, Play, Stop, Prev and Next,
 Repeat (click to step through off, all and one) and Shuffle, the world's whole
 track list (click a title to play it, tick the box beside it to put it in your
 playlist), rows to play the playlist or let the game pick the music, the one in
@@ -58,7 +58,7 @@ on `ui music volume`.
   where the web client keeps its input field. History, tab completion and
   your key bindings come with it. Needs a Mudlet that can place its input
   line; on any other it stays in the footer row. Turn it off with
-  `ui input off` or the Sidebars menu; Mudlet's Compact input line toggle
+  `ui input off` or the gear's Sidebars menu; Mudlet's Compact input line toggle
   sends it home too
 - **Map** - Mudlet's native mapper, fed by the server's Client.Map protocol
 - **Numpad walking** - the same keypad shortcuts as the web client: 1-9 walk

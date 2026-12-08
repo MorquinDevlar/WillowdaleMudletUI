@@ -101,10 +101,15 @@ installed even when the build was refused under an old MDW.
   saved layout owns its visibility from then on.
 - That same first run FLOATS it top-right (`mdw.floatWidget` with an anchor,
   MDW 0.8) instead of docking it, at a size its content fits. It happens after
-  `mdw.createBar`, not with the other first-run defaults: the anchor is
-  measured from the main console area and `WillowdaleTop` is part of what
-  defines that, so placing it earlier puts the panel a bar's height too high,
-  underneath the bar. It stays a DEFAULT rather than a rule because MDW
+  the top bar is built, not with the other first-run defaults: the anchor is
+  measured from the main console area and, on an MDW without a header status,
+  `WillowdaleTop` is part of what defines that, so placing it earlier puts the
+  panel a bar's height too high, underneath the bar. (With the header status
+  the bar above the game text is the time bar, hidden until the first game
+  time arrives, so on a fresh profile the corner is right under the header;
+  the panel sits on the snap edges, so MDW carries it down with the top edge
+  when the time bar appears.) It stays a
+  DEFAULT rather than a rule because MDW
   persists a float's x/y and `mdw.showWidget` reveals a hidden float without
   moving it - so the gear row reopens it wherever the player last left it.
   The corner is MDW's to compute, scrollbar included (`mainScrollBarWidth`,
@@ -159,7 +164,10 @@ very swap it watches), and the retry ladder for a refused MDW uninstall, which
 has to survive an MDW teardown. MDW ALSO reaps our creations by ownership stamp
 (everything built inside the onReady callback), but our own handler stays -
 it is what covers older MDW versions and handler-order races, and it must
-remove ALL our registrations: onReady, onTeardown, gamePackages, the top bar.
+remove ALL our registrations: onReady, onTeardown, gamePackages, the top bar
+(the `WillowdaleTop` bar, and the header status, which survives MDW's
+teardowns like the header menus and is cleared with `mdw.setHeaderStatus(nil)`)
+and the `WillowdaleTime` time bar.
 The `mdw.onTeardown` hook kills our timers at every MDW teardown so the
 affects ticker never outlives its widget. Numpad walking is the package's own
 native key folder (`src/keys`), which Mudlet installs and removes with the
@@ -322,9 +330,68 @@ Every Willowdale package exposes `<ns>.version` as a plain string matching
 its mfile "version", assigned at script-load time: `mdw.version`,
 `mdwui.version`, `mapper.version` (the mapper's is build-substituted from
 `__VERSION__`). Read another package's version only at runtime and guarded -
-`(mapper and mapper.version) or "-"` - never at load time. The smoke suite
-enforces that `mdwui.version` matches the mfile; bump them together. The top
-bar (`WillowdaleTop`, MDW `createBar`) renders Char.Info name/class and the
+`(mapper and mapper.version) or "not installed"` - never at load time. The mapper
+clears `mapper.version` when it is uninstalled, so a missing version means a
+missing mapper, and the top bar then shows "Mapper: not installed" and the `ui`
+overview "Mapper not installed". The smoke suite
+enforces that `mdwui.version` matches the mfile; bump them together.
+
+The top bar (`mdwui.renderTopBar`, Init.lua) shows who is playing, the
+connection timer and the UI, MDW and mapper versions, and has two homes,
+picked per build by what the running MDW offers. On an MDW with
+`mdw.setHeaderStatus`, `mdw.headerStatusColumns` and `mdw.barHeightForLines`
+(the two-row bar the time bar below needs) it lives in MDW's header
+row, after the last menu button, as the web client's toolbar does. "Playing
+as: Morquin, Lvl. 4, Weaver" (the label `charGold`, the rest `toolbar`, #999;
+level and class each only once Char.Info has sent them, and nothing at all
+before a name) is MDW's CENTRE part, centred on the window as long as there is
+room; this package sends no left part. The right part is "Connection time:
+HH:MM:SS" (`toolbar`), four spaces, then the versions in their strip colours.
+MDW places the parts, slides the centre part aside when the middle of the
+window would bring it closer than its gap to the buttons or to the right
+part, and hides a part that does not fit; `renderHeaderStatus` picks the
+richest text whose two parts together are no longer than
+`mdw.headerStatusColumns()`, which is MDW's own fit test, so the player loses
+pieces rather than parts, in the user's order: the mapper's version, MDW's,
+ours, the "Playing as" group, then the "Connection time: " label, leaving the
+bare clock. That build makes no `WillowdaleTop` bar, removes one an earlier
+build left, and puts the time bar above the game text instead. Three things
+re-pick the text: the 1s ticker, a
+`sysWindowResizeEvent`, and `setupSoundMenu` (a retitled Sound button moves
+where the buttons end); a menu font change is picked up on the next tick.
+`minMdwVersion` was NOT raised for this, by decision: an older MDW keeps the
+strip below and gets no time bar. MDW never updates itself (see the pins in
+Config.lua), so a player sees the header row and the time bar once their MDW
+has all three functions, which for most means once a later release raises
+the pin to such an MDW.
+
+The time bar (`mdwui.renderTimeBar`, Init.lua) is the web client's
+`#time-bar`: the `WillowdaleTime` chrome bar, created with `lines = 2` so
+MDW sizes it to two rows of the content font and regrows it when the font
+family changes. Left, in `charLabel` (#888), "Wanderday, the 3rd of
+Thalrunmire (the 6th mire)" over "Turning 312 of the New Growth"; right,
+flush to the edge, "Game time: HH:MM" (the value `charGold`) over "It is
+now: Day" (the value in `phaseDawn`, `phaseDay`, `phaseDusk` or
+`phaseNight`, a phase the web client has no class for in `charLabel`). Both
+values sit centred in one slot of 5 columns, or of the longer value's
+width, so the two labels line up. It is hidden until the first
+Game.Calendar or Game.Clock of the session, and a Game.Calendar without a
+`phase` changes nothing, as in the web client. It paints from
+`mdwui.state.timeCalendar` and `timeClock`, copies taken from gmcp, because
+Engine.Reset wipes gmcp at every login and game time is the same for the
+next character: a character switch and a disconnect leave the bar as it is,
+like the web client's. Each row stays one column short of the wrap, as in
+the strip. Short of width the date drops "(the Nth mire)" first, then the
+calendar text is cut; the game time block is never shortened to make room,
+and only a bar narrower than the block itself cuts the block. Game.Calendar,
+Game.Clock and the bar's `reflow` (every MDW layout pass, live drags and
+font changes included) repaint it, and `timeBarText`/`timeBarConsole` skip a
+repaint whose text is already on screen, so a Game.Clock in the same minute
+changes nothing. Our uninstall removes it; a rebuild (an MDW swap, a package
+update) shows it again at once from `mdwui.state`.
+
+On an MDW without them, the top bar is the `WillowdaleTop` chrome bar (MDW
+`createBar`): Char.Info name/class and the
 connection timer left-aligned, and the UI, MDW and mapper versions
 right-aligned - padded to the bar console's wrap width (the same
 `mdw.calculateWrap` MDW applies to it). It is ONE row and never wraps: a
