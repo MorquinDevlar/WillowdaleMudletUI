@@ -30,6 +30,8 @@ assets by name - so none of them may change.
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-08
+
 ### Added
 
 - A strip above the game text shows the calendar, the game time and whether it is dawn, day, dusk or night.
